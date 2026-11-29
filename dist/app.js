@@ -530,7 +530,7 @@
   }
   function combatDamage(source, target, sourceOwner, targetIsDefending, game2, targetPlayer, targetSlot) {
     const attribute = getRuneAttribute(source);
-    const ambushBonus = targetIsDefending && attribute === "ambush" && !target.acted ? 1 : 0;
+    const ambushBonus = targetIsDefending && attribute === "ambush" && !target.actionUsedThisTurn ? 1 : 0;
     const attack = getRuneStats(source, sourceOwner, { isAttacking: targetIsDefending }).attack + ambushBonus;
     return targetIsDefending ? defendingDamage(source, target, attack, game2, targetPlayer, targetSlot) : Math.max(0, attack);
   }
@@ -791,10 +791,11 @@
     if (to >= FRONTLINE_SIZE && !result[to - FRONTLINE_SIZE] && getRuneAttribute(result[to]) !== "phantom") {
       return null;
     }
-    if (from < FRONTLINE_SIZE && !result[from] && result[from + FRONTLINE_SIZE]) {
+    if (from < FRONTLINE_SIZE && to !== from + FRONTLINE_SIZE && !result[from] && result[from + FRONTLINE_SIZE]) {
       result[from] = result[from + FRONTLINE_SIZE];
       result[from + FRONTLINE_SIZE] = null;
     }
+    if (!result.slice(0, FRONTLINE_SIZE).some(Boolean)) return null;
     for (let column = 0; column < FRONTLINE_SIZE; column++) {
       if (result[column + FRONTLINE_SIZE] && !result[column] && getRuneAttribute(result[column + FRONTLINE_SIZE]) !== "phantom") {
         return null;
@@ -854,6 +855,17 @@
       }
     }
     if (actions.length) return actions;
+    if (!player.slots.slice(0, FRONTLINE_SIZE).some(Boolean)) {
+      for (let from = FRONTLINE_SIZE; from < SLOT_COUNT; from++) {
+        if (!player.slots[from] || getRuneAttribute(player.slots[from]) !== "phantom") continue;
+        for (let to = 0; to < FRONTLINE_SIZE; to++) {
+          if (moveSlots(player.slots, from, to)) {
+            actions.push({ type: "move", from, to });
+          }
+        }
+      }
+      if (actions.length) return actions;
+    }
     if (countRunes(player.slots) < game2.runeLimit) {
       for (const card of player.hand) {
         if (card.rank !== 1) continue;
@@ -956,7 +968,9 @@
       }
       if (slot < FRONTLINE_SIZE && frenzyCanAttack && frenzyHasNotSpentActionWithoutAttacking && (!rune.acted || secondFrenzyAttack)) {
         if (attribute === "masterful") {
-          const maxCost = Math.min(4, getRuneStats(rune, player).health);
+          const soulbindSlot = activeSoulbindSlot(game2, game2.currentPlayer, rune);
+          const soulbindHealth = soulbindSlot >= 0 ? getRuneStats(player.slots[soulbindSlot], player).health : 0;
+          const maxCost = Math.min(4, getRuneStats(rune, player).health + soulbindHealth);
           for (let amount = 1; amount <= maxCost && effectiveTargets.length; amount++) {
             for (const targetSlots of targetAllocations(effectiveTargets, amount)) {
               actions.push({ type: "attribute", slot, targetPlayer: 1 - game2.currentPlayer, targetSlots });
@@ -1176,7 +1190,12 @@
         source.acted = true;
         source.actionUsedThisTurn = true;
         if (attribute === "masterful") {
-          dealDamage(next, source, action.targetSlots.length);
+          const soulbindSlot = activeSoulbindSlot(next, next.currentPlayer, source);
+          const soulbindHealth = soulbindSlot >= 0 ? getRuneStats(player.slots[soulbindSlot], player).health : 0;
+          const soulbindCost = Math.min(action.targetSlots.length, soulbindHealth);
+          if (soulbindCost > 0) dealDamage(next, source, soulbindCost);
+          const masterfulCost = action.targetSlots.length - soulbindCost;
+          if (masterfulCost > 0) dealDamage(next, source, masterfulCost);
           for (const slot of action.targetSlots) {
             const target2 = opponent.slots[slot];
             if (getRuneAttribute(target2) !== "intangible") {
@@ -1641,13 +1660,30 @@
     }
     return chains.flat();
   }
-  function chooseRandomDeck(savedDecks2, random = Math.random) {
-    const choices = [...prebuiltDecks, ...savedDecks2.filter((entry) => !entry.invalidReason)];
+  function chooseRandomFrom(choices, random, description) {
+    if (!choices.length) throw new Error(`${description} has no eligible decks.`);
     const roll = random();
     if (!Number.isFinite(roll) || roll < 0 || roll >= 1) {
-      throw new Error("Random deck selection requires a number between 0 and 1.");
+      throw new Error(`${description} requires a number between 0 and 1.`);
     }
     return choices[Math.floor(roll * choices.length)];
+  }
+  function chooseRandomDeck(savedDecks2, random = Math.random) {
+    return chooseRandomFrom(
+      [...prebuiltDecks, ...savedDecks2.filter((entry) => !entry.invalidReason)],
+      random,
+      "Random deck selection"
+    );
+  }
+  function chooseRandomPrebuiltDeck(random = Math.random) {
+    return chooseRandomFrom(prebuiltDecks, random, "Random prebuilt deck selection");
+  }
+  function chooseRandomSavedDeck(savedDecks2, random = Math.random) {
+    return chooseRandomFrom(
+      savedDecks2.filter((entry) => !entry.invalidReason),
+      random,
+      "Random saved deck selection"
+    );
   }
   function loadSavedDecks(storage) {
     const raw = storage.getItem(STORAGE_KEY);
@@ -1754,10 +1790,10 @@
     [["amplifying", "intangible"], "Amplifying uses its action from either row to give another friendly rune +1 attack until the start of its owner's next turn. Bonuses stack, apply when defending, remain through the target's upgrade, and apply even against defending Intangible."],
     [["amplifying", "spectral", "lightning"], "An Amplifying bonus ends if its source is destroyed or upgraded. The bonus is suppressed while the source is disabled, and returns if the source recovers before the bonus expires. Moving the source does not end it."],
     [["soulbind"], "Soulbind uses an action from either row to link to another friendly rune in either row until the start of its owner's next turn. The link follows the target through movement and upgrades. A rune can have only one Soulbind protector; the newest link replaces the old one. Soulbind cannot target another Soulbind. Its link is suppressed while it is disabled or stunned, and ends if Soulbind is destroyed or upgraded."],
-    [["soulbind", "hardened", "deflecting", "deflecting-major", "intangible"], "The linked rune's normal damage reductions and Deflecting resolve first. Any HP loss that remains, including HP costs paid by abilities, is redirected to Soulbind and uses its temporary HP before HP. Soulbind's own defenses do not apply again. Damage beyond Soulbind's remaining HP does not spill over, except for a linked Bolt's HP cost: Soulbind pays first, and Bolt pays any remainder. Once Soulbind is destroyed, later hits affect the linked rune normally."],
+    [["soulbind", "hardened", "deflecting", "deflecting-major", "intangible"], "The linked rune's normal damage reductions and Deflecting resolve first. Any HP loss that remains, including HP costs paid by abilities, is redirected to Soulbind and uses its temporary HP before HP. Soulbind's own defenses do not apply again. Damage beyond Soulbind's remaining HP does not spill over, except for a linked Bolt's or Masterful's HP cost: Soulbind pays first, and the linked rune pays any remainder. Once Soulbind is destroyed, later hits affect the linked rune normally."],
     [["focus", "soulbind"], "Focus can copy Soulbind and use its link normally. The link ends at the start of Focus's next turn even if it chooses Soulbind again."],
     [["splinter", "intangible", "deflecting", "deflecting-major", "cloak"], "When Splinter deals damage in combat, attacking or defending, it deals 1 extra damage to up to three other enemy runes, including backline runes. It still does so if destroyed in that combat. Intangible and backline Cloak are immune to the extra damage, and each Deflecting rune rolls separately."],
-    [["masterful", "intangible", "deflecting", "deflecting-major"], "Masterful can use its action in the frontline to trade 1-4 of its current hit points, including its last, for equal damage distributed among enemy runes, including the backline. Intangible cannot be selected. Targets do not retaliate, and it may instead choose a normal attack. Damage resolves before the source is destroyed; Deflecting rolls separately for each point assigned. The cost is paid even if damage is negated."],
+    [["masterful", "intangible", "deflecting", "deflecting-major"], "Masterful can use its action in the frontline to trade 1-4 of its current hit points, including its last, for equal damage distributed among enemy runes, including the backline. If linked to Soulbind, it can also use their combined current HP, with Soulbind paying first. Intangible cannot be selected. Targets do not retaliate, and it may instead choose a normal attack. Damage resolves before the source is destroyed; Deflecting rolls separately for each point assigned. The cost is paid even if damage is negated."],
     [["masterful", "hardened"], "Masterful resolves each assigned damage point as a separate hit, so Hardened reduces each of those hits by 1."],
     [["focus"], "At the very start of each owner's turn, each enabled, non-stunned Focus chooses another friendly rune's attribute or none without using its action. The source may be in either row, disabled, or stunned, but cannot be another Focus. A newly upgraded Focus waits until its next turn."],
     [["focus"], "The copied attribute lasts until the next choice even if the source moves, upgrades, or is destroyed. Focus keeps its own name, rank, and colours and follows the copied attribute's normal restrictions and costs."],
@@ -1772,16 +1808,16 @@
     [["execution"], "Execution uses its normal attack action, which can only be made from the frontline. If the target's current HP is below its current maximum HP and it is not defending Intangible, destroy it immediately without normal combat damage or retaliation; Execution takes 1 damage when this succeeds. Losing temporary HP alone does not qualify because it also lowers current maximum HP. Deflecting rolls as usual: a successful roll prevents Execution and its 1 damage cost, while a failed roll leaves the target to be destroyed and Execution takes 1 damage. Normal destruction effects still resolve. Focus copying Execution follows the same rules."],
     [["infusion", "intangible"], "Infusion uses its action from either row to give another friendly rune +2 attack until the start of its owner's next turn. It costs Infusion 1 HP, temporary HP first; it may spend its last HP and still resolve. Infusion bonuses stack and remain if Infusion leaves play or the target upgrades. The bonus applies while defending and even against defending Intangible. Focus copying Infusion follows the same rules."],
     [["guardian"], "Each enabled Guardian reduces each instance of damage dealt to a friendly backline rune by 1. Guardians stack with each other and Hardened, and reduction cannot lower damage below zero. This applies to combat, attributes, secondary hits, and returned deflection damage, but not HP costs paid by the rune's owner. Piercing and Piercing Major ignore Guardian's damage reduction."],
-    [["ambush"], "Ambush always deals its normal attack damage. It adds 1 damage only when attacking a rune marked as not acted. A rune that acted during its owner's turn remains marked as acted during the opponent's following turn; the state resets when its owner starts their next turn. Moving alone does not count as acting. This bonus applies when attacking Intangible."],
+    [["ambush"], "Ambush always deals its normal attack damage. It adds 1 damage only when attacking a rune that has not used an action this turn, including a rune just played. A rune that used an action during its owner's turn remains marked as acted during the opponent's following turn; the state resets when its owner starts their next turn. Moving alone does not count as acting. This bonus applies when attacking Intangible."],
     [["berserk"], "Berserk has no HP bonus and gains +1 attack for each damage marker currently on it. Healing removes a damage marker and its attack bonus; damage absorbed by temporary HP does not count. Focus copying Berserk gains the attack bonus but no HP bonus."],
     [["frenzy"], "Frenzy can attack twice per turn by default. Its first attack uses its action, then one second attack is allowed without granting another upgrade or attribute action. Command can grant further attacks beyond this limit, one per Command-granted action. Upgrading or using an action instead of attacking prevents its attacks that turn; movement remains separate. The attack count resets at the start of its owner's turn."],
     [["snare"], "Snare uses an action from either row to target an eligible enemy rune in either row. The target cannot move or swap during its next turn, but may still attack, upgrade, and use attributes. The restriction ends when that turn ends; Intangible and a backline Cloak cannot be targeted."],
     [["phoenix"], "When Phoenix is destroyed, roll a six-sided die. On 4+, return its top card to its owner's hand instead of the destroyed pile. It can return from any kind of destruction."],
-    [["phantom"], "Phantom may be played or moved into a backline slot even when the frontline slot in that column is empty. If it is upgraded there into a rune that is not Phantom, it immediately moves into the empty frontline slot. Other runes still require a frontline rune to remain in front of them."],
+    [["phantom"], "Phantom may be played or moved into a backline slot even when the frontline slot in that column is empty. If no runes remain in the frontline, a backline Phantom must move to an empty frontline slot before its owner can take another action. This forced move is available even if the Phantom has already moved this turn. If Phantom is upgraded in an unprotected backline into a rune that is not Phantom, it immediately moves into the empty frontline slot. Other runes still require a frontline rune to remain in front of them."],
     [["cloak"], "While Cloak is in the backline, enemy attributes cannot target it. This also prevents attribute damage that would otherwise reach it as a secondary target; attacks are unaffected."]
   ];
   var generalRuneRules = [
-    "Each player can have up to the selected game-format limit in play, with a maximum of four in the frontline. Each backline rune needs a frontline rune directly in front of it.",
+    "Each player can have up to the selected game-format limit in play, with a maximum of four in the frontline. Each backline rune needs a frontline rune directly in front of it, and at least one rune must remain in the frontline. If none remain, the player must move a backline Phantom to an empty frontline slot before taking any other action.",
     `Rank 1 runes may be played at any time during a turn, up to the battlefield limit. A player must have at least one rune in play on their first turn. On the opening turn, the first player may play up to the selected game-format limit in rank 1 runes. Newly played runes cannot act${ALLOW_SECOND_PLAYER_FIRST_TURN_UPGRADE ? ", except that the player going second may upgrade them on their first turn" : ""}.`,
     "A player loses when they have no runes on the battlefield, even if they have cards in hand. If both players' last runes are destroyed together, the round is a draw and another round is played with the same decks; the other player goes first.",
     "A Spectral stalemate draws the round when it disables the opponent's only rune, each player has only one rune and no rank 1 cards in hand, Spectral cannot upgrade, and attacking would destroy Spectral without destroying its target.",
@@ -2794,17 +2830,27 @@
     red: { color: "#ff6a75", glow: "#ff6a75" },
     black: { color: "#000000", glow: "#000000" }
   };
+  var MENU_FIRE_GLOW_COLORS = Object.entries(RUNE_PARTICLE_COLORS).map(([name, palette]) => name === "black" ? "#aab5c8" : palette.color);
   var RUNE_EXCITEMENT_DURATION = 1e3;
   var RUNE_EXCITEMENT_FADE_DURATION = 1600;
   var RUNE_EXCITEMENT_FADE_STEP = 350;
   var excitedRunes = /* @__PURE__ */ new Map();
   var runeParticleDirections = /* @__PURE__ */ new Map();
+  var menuRuneCards = Object.values(cards);
   var $ = (id) => document.getElementById(id);
   var playerDecks = [prebuiltDecks[0].deck.slice(), prebuiltDecks[0].deck.slice()];
   var game = createGame(playerDecks);
   var startingPlayer = 0;
   var roundNumber = 1;
   var hasStarted = false;
+  var menuRuneIndex = -1;
+  var menuRuneQueue = [];
+  var menuCarouselTimer = null;
+  var menuCarouselSwipe = null;
+  var menuCarouselAnimating = false;
+  var ambientParticlesInitialized = false;
+  var menuFireGlowColorIndex = -1;
+  var menuFireGlowTimer = null;
   var savedDecks = [];
   var storageIssue = "";
   var setupDecks = [];
@@ -2821,7 +2867,6 @@
   var touchDragClickTarget = null;
   var lastHandTap = null;
   var suppressHandClickUntil = 0;
-  var HAND_TOUCH_DRAG_DELAY_MS = 60;
   var transparentDragImage = null;
   var handOrder = "rank";
   var visualColumnOrder = [[0, 1, 2, 3], [0, 1, 2, 3]];
@@ -3132,7 +3177,8 @@
     }
     if (upgradeCard && !handCard) {
       const { clone } = cloneRune(before.currentPlayer, action.slot);
-      const newCard = after.players[before.currentPlayer].slots[action.slot].stack.at(-1);
+      const newCard = before.players[before.currentPlayer].hand.find((card) => card.id === action.cardId);
+      if (!newCard) throw new Error("Cannot animate an upgrade card that is missing from its hand.");
       const image = clone.querySelector(".card-art");
       active.timers.push(setTimeout(() => {
         image.src = newCard.image;
@@ -3331,13 +3377,13 @@
       document.querySelector(`.slot[data-player="${owner}"][data-slot="${slot}"]`)?.classList.add("feedback-slot");
     }
   }
-  function randomizeRuneParticleDirection(particle) {
+  function randomizeRuneParticleDirection(particle, spread = 1) {
     const angle = Math.random() * Math.PI * 2;
-    const distance = 8 + Math.random() * 12;
+    const distance = (8 + Math.random() * 12) * spread;
     const x = Math.cos(angle) * distance;
     const y = Math.sin(angle) * distance;
-    const originX = Math.random() * 40 - 20;
-    const originY = Math.random() * 40 - 20;
+    const originX = (Math.random() * 40 - 20) * spread;
+    const originY = (Math.random() * 40 - 20) * spread;
     const direction = { originX, originY, x, y };
     const key = particle.dataset.directionKey;
     if (key) runeParticleDirections.set(key, direction);
@@ -3641,9 +3687,16 @@
   function fillDeckChoices(select, current, customLabel = "Current custom deck", includeCustom = false) {
     select.replaceChildren();
     if (select.id.startsWith("setup-deck-")) {
-      const option = node("option", null, "Random deck");
-      option.value = "random";
-      select.append(option);
+      const allOption = node("option", null, "Random All");
+      allOption.value = "random-all";
+      select.append(allOption);
+      const prebuiltOption = node("option", null, "Random Prebuilt");
+      prebuiltOption.value = "random-prebuilt";
+      select.append(prebuiltOption);
+      const savedOption = node("option", null, "Random Saved");
+      savedOption.value = "random-saved";
+      savedOption.disabled = !savedDecks.some((entry) => !entry.invalidReason);
+      select.append(savedOption);
     }
     if (current === "custom" || select.id === "deck-load" || includeCustom) {
       const option = node("option", null, customLabel);
@@ -3691,7 +3744,6 @@
     $("ai-difficulty-label").hidden = !againstAi;
     $("starting-player-2").textContent = againstAi ? "AI" : "Player 2";
     $("setup-deck-label-1").textContent = againstAi ? "AI deck" : "Player 2 deck";
-    $("setup-edit-1").textContent = againstAi ? "Build / edit AI deck" : "Build / edit Player 2 deck";
     $("setup-start").textContent = againstAi ? "Start game against AI" : "Start local game";
     let unavailableDeck = false;
     for (let player = 0; player < 2; player++) {
@@ -3705,9 +3757,9 @@
         } else unavailableDeck = true;
         if (invalidReason) unavailableDeck = true;
       }
-      fillDeckChoices($(`setup-deck-${player}`), selected.choice, customDecks[player]?.label, Boolean(customDecks[player]));
-      $(`setup-summary-${player}`).textContent = selected.choice === "random" ? "A prebuilt or saved deck will be chosen at the start." : `${selected.deck.length} cards \xB7 ${deckRank(selected.deck)}/${DECK_RANK_LIMIT} ranks${invalidReason ? ` \xB7 Unavailable: ${invalidReason}` : ""}`;
-      $(`setup-edit-${player}`).disabled = selected.choice === "random";
+      const deckSelect = $(`setup-deck-${player}`);
+      fillDeckChoices(deckSelect, selected.choice, customDecks[player]?.label, Boolean(customDecks[player]));
+      $(`setup-deck-button-${player}`).textContent = deckSelect.selectedOptions[0].textContent;
     }
     const difficulty = $("ai-difficulty");
     const selectedDifficulty = difficulty.value;
@@ -3727,7 +3779,7 @@
       difficulty.add(new Option(`${selectedDifficulty.slice(9)} (unavailable)`, selectedDifficulty));
     }
     difficulty.value = selectedDifficulty || "basic";
-    const randomUnavailable = Boolean(storageIssue) && setupDecks.some((entry) => entry.choice === "random");
+    const randomSavedUnavailable = setupDecks.some((entry) => entry.choice === "random-saved") && !savedDecks.some((entry) => !entry.invalidReason);
     const usingLearning = againstAi && difficulty.value === "learning";
     const usingSnapshot = againstAi && (difficulty.value.startsWith("snapshot:") || difficulty.value.startsWith("builtin:"));
     $("learning-setup-status").hidden = !usingLearning && !usingSnapshot && !snapshotError;
@@ -3740,15 +3792,51 @@
       try {
         learningAvailable();
         const { model } = loadLearningCheckpoint(window.localStorage);
-        $("learning-setup-status").textContent = `Experimental: ${model.games} completed learning games. It updates only after a completed game.`;
+        $("learning-setup-status").textContent = `Experimental: ${model.games} completed learning games.`;
       } catch (error) {
         learningUnavailable = true;
         $("learning-setup-status").textContent = `Learning AI unavailable: ${error.message}`;
       }
     } else if (snapshotError) $("learning-setup-status").textContent = snapshotError;
-    $("setup-start").disabled = randomUnavailable || unavailableDeck || learningUnavailable || learningBusy || Boolean(learningMatch?.saving);
-    $("setup-status").textContent = storageIssue + (randomUnavailable ? " Random selection requires access to saved decks." : "") + (unavailableDeck ? " A selected saved deck is invalid or unavailable; edit it or choose a legal deck before starting." : "");
-    $("setup-previous-ai-log").hidden = !aiLog;
+    $("setup-start").disabled = randomSavedUnavailable || unavailableDeck || learningUnavailable || learningBusy || Boolean(learningMatch?.saving);
+    $("setup-status").textContent = storageIssue + (randomSavedUnavailable ? " Random Saved requires at least one valid saved deck." : "") + (unavailableDeck ? " A selected saved deck is invalid or unavailable; choose a legal deck before starting." : "");
+  }
+  function openSetupDeckPicker(player) {
+    const select = $(`setup-deck-${player}`);
+    const list = $("setup-deck-choice-list");
+    let selectedButton = null;
+    const addOption = (parent, option) => {
+      const button = node("button", "button secondary deck-choice-option", option.textContent);
+      button.type = "button";
+      button.disabled = option.disabled;
+      button.setAttribute("aria-pressed", String(option.value === select.value));
+      if (option.value === select.value) {
+        button.classList.add("deck-choice-selected");
+        selectedButton = button;
+      }
+      button.addEventListener("click", () => {
+        select.value = option.value;
+        $("setup-deck-picker").close();
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      parent.append(button);
+    };
+    list.replaceChildren();
+    for (const child of select.children) {
+      if (child.tagName === "OPTGROUP") {
+        const group = node("section", "deck-choice-group");
+        group.append(node("h3", null, child.label));
+        const options = node("div", "deck-choice-group-options");
+        for (const option of child.children) addOption(options, option);
+        group.append(options);
+        list.append(group);
+      } else {
+        addOption(list, child);
+      }
+    }
+    $("setup-deck-picker-title").textContent = `Choose ${player === 1 && setupMode === "ai" ? "the AI's" : `Player ${player + 1}'s`} deck`;
+    $("setup-deck-picker").showModal();
+    selectedButton?.focus();
   }
   function updateDeckEditor() {
     const cardList = $("deck-cards");
@@ -3901,19 +3989,42 @@
   function describeSlot(slot) {
     return `${slot < 4 ? "frontline" : "backline"} ${slot % 4 + 1}`;
   }
-  function artwork(card) {
+  function artwork(card, showRank = true) {
     const visual = node("span", "card-visual");
     const image = node("img", "card-art");
     image.src = card.image;
     image.alt = "";
     image.draggable = false;
-    const rank = node("img", "card-rank");
-    rank.src = `Cards online/rank${card.rank}.png`;
-    rank.alt = "";
-    rank.draggable = false;
-    rank.setAttribute("aria-hidden", "true");
-    visual.append(image, rank);
+    visual.append(image);
+    if (showRank) {
+      const rank = node("img", "card-rank");
+      rank.src = `Cards online/rank${card.rank}.png`;
+      rank.alt = "";
+      rank.draggable = false;
+      rank.setAttribute("aria-hidden", "true");
+      visual.append(rank);
+    }
     return visual;
+  }
+  function addMenuRuneParticles(visual, card) {
+    const primaryColor = RUNE_PARTICLE_COLORS[card.colors[0]] ?? RUNE_PARTICLE_COLORS.grey;
+    const secondaryColor = RUNE_PARTICLE_COLORS[card.colors[1] ?? card.colors[0]] ?? RUNE_PARTICLE_COLORS.grey;
+    visual.style.setProperty("--rune-color-primary", primaryColor.color);
+    visual.style.setProperty("--rune-glow-primary", primaryColor.glow);
+    visual.style.setProperty("--rune-color-secondary", secondaryColor.color);
+    visual.style.setProperty("--rune-glow-secondary", secondaryColor.glow);
+    const particles = node("span", "rune-particles menu-rune-particles");
+    particles.setAttribute("aria-hidden", "true");
+    const particleCount = 16;
+    for (let index = 0; index < particleCount; index++) {
+      const spark = node("span", "rune-particle");
+      randomizeRuneParticleDirection(spark, 2.6);
+      const offset = index * 2.8 / particleCount;
+      spark.style.animationDelay = `-${(performance.now() / 1e3 + offset) % 2.8}s`;
+      spark.addEventListener("animationiteration", () => randomizeRuneParticleDirection(spark, 2.6));
+      particles.append(spark);
+    }
+    visual.append(particles);
   }
   function selectedActions() {
     const actions = getLegalActions(game);
@@ -3939,6 +4050,24 @@
     $("history-empty").hidden = true;
     if (atBottom) scroll.scrollTop = scroll.scrollHeight;
   }
+  var DAMAGE_DEALING_ATTRIBUTES = /* @__PURE__ */ new Set(["acid", "bolt", "fire", "fire-ball", "masterful", "magma", "soul"]);
+  function playActionSoundEffects(before, after, action, attribute) {
+    if (action.type === "play") playSoundEffect("played");
+    if (action.type === "upgrade") playSoundEffect("upgrade");
+    if (action.type === "move") playSoundEffect("move");
+    if (action.type === "endTurn") playSoundEffect("endTurn");
+    if (action.type === "attack") {
+      playSoundEffect("attack");
+    } else if (action.type === "attribute") {
+      playSoundEffect(DAMAGE_DEALING_ATTRIBUTES.has(attribute) ? "attack" : "noDamageAttribute");
+    }
+    const { destroyed } = getDestroyedAndPromoted(before, after);
+    const actuallyDestroyed = destroyed.some(({ player, slot }) => {
+      const rune = before.players[player].slots[slot];
+      return !rune.stack.every((card) => after.players[player].hand.some((handCard) => handCard.id === card.id));
+    });
+    if (actuallyDestroyed) playSoundEffect("destroyed");
+  }
   function perform(action, aiAttempt = null, placementSide = null) {
     const previous = game;
     const pendingDeflection = ["acceptAttack", "deflectAttack"].includes(action.type) ? game.pendingDeflection : null;
@@ -3954,6 +4083,8 @@
     const immuneTarget = action.type === "attribute" && attribute !== "mending" && attribute !== "amplifying" && attribute !== "soulbind" && attribute !== "infusion" && attribute !== "command" && [...action.targetSlots ?? [], ...action.targetSlot === void 0 ? [] : [action.targetSlot]].some((slot) => getRuneAttribute(game.players[action.targetPlayer].slots[slot]) === "intangible");
     const actualRolls = aiAttempt?.actualRolls ?? [];
     game = aiLog ? applyLoggedAction(game, action, actualRolls) : applyAction(game, action);
+    playActionSoundEffects(previous, game, action, attribute);
+    if (game.winner !== null) setMusicMode("menu");
     const frontlineDestination = action.type === "play" ? action.slot : action.type === "move" ? action.to : null;
     if (frontlineDestination !== null && frontlineDestination < 4 && !previous.players[previous.currentPlayer].slots[frontlineDestination]) {
       const player = previous.currentPlayer;
@@ -4527,10 +4658,10 @@
         } else {
           const acted = node(
             "span",
-            rune.acted ? "availability-used" : "availability-ready",
-            rune.acted ? "ACTED \u2713" : "NOT ACTED \u25CB"
+            rune.actionUsedThisTurn ? "availability-used" : "availability-ready",
+            rune.actionUsedThisTurn ? "ACTED \u2713" : "NOT ACTED \u25CB"
           );
-          acted.title = rune.acted ? "This rune has acted this turn; Ambush deals normal attack damage with no +1 bonus." : "This rune has not acted this turn; Ambush gets +1 damage when attacking it.";
+          acted.title = rune.actionUsedThisTurn ? "This rune has acted this turn; Ambush deals normal attack damage with no +1 bonus." : "This rune has not acted this turn; Ambush gets +1 damage when attacking it.";
           status.append(acted);
         }
         if (frenzyAttacks !== null) {
@@ -4796,8 +4927,10 @@
     const opponentHandLabel = `OPPONENT \xB7 ${opponentRuneCount}/${game.runeLimit} RUNES \xB7 ${opponentHandCount} CARD${opponentHandCount === 1 ? "" : "S"} IN HAND`;
     if ($("opponent-hand-count").textContent !== opponentHandLabel) $("opponent-hand-count").textContent = opponentHandLabel;
     $("command-turn").textContent = game.winner === "draw" ? "ROUND DRAWN" : isAiTurn() ? "AI TURN" : "YOUR TURN";
-    $("command-title").textContent = game.winner === "draw" ? "Play another round" : isAiTurn() ? "AI is playing" : "Make your move";
-    $("message").textContent = message;
+    const legalActions = getLegalActions(game);
+    const mustMovePhantom = game.winner === null && !game.players[current].slots.slice(0, 4).some(Boolean) && legalActions.length > 0 && legalActions.every((action) => action.type === "move");
+    $("command-title").textContent = game.winner === "draw" ? "Play another round" : mustMovePhantom ? "Move a Phantom forward" : isAiTurn() ? "AI is playing" : "Make your move";
+    $("message").textContent = mustMovePhantom ? "Move a Phantom to the frontline before taking any other action." : message;
     $("no-progress").textContent = `Turns without progress: ${game.noProgressTurns}/${NO_PROGRESS_TURN_LIMIT}`;
     $("rune-capacity").textContent = `Runes in play: ${game.players[viewer].slots.filter(Boolean).length}/${game.runeLimit}`;
     const links = getEffectLinks(game);
@@ -4816,17 +4949,14 @@
     const selectedAttribute = selection?.kind === "rune" && selection.mode === "attribute" ? getRuneAttribute(game.players[current].slots[selection.slot]) : null;
     $("trade-undo").hidden = !["masterful", "bolt"].includes(selectedAttribute) || selection.targetSlots.length === 0;
     $("cancel").disabled = !selection;
-    $("end-turn").disabled = !getLegalActions(game).some((action) => action.type === "endTurn");
-    $("end-turn").classList.toggle("game-finished", game.winner !== null);
+    $("end-turn").disabled = !legalActions.some((action) => action.type === "endTurn");
     $("concede").disabled = !hasStarted || game.winner !== null;
-    $("menu-concede").disabled = $("concede").disabled;
     $("next-round").hidden = game.winner !== "draw";
     $("download-ai-log").hidden = !aiLog;
     renderLearningStatus();
     $("handoff").hidden = !handoff;
     const choosingFocus = renderFocusChoice();
     $("offer-draw").disabled = !hasStarted || game.winner !== null || isAiTurn() || handoff || choosingFocus || drawOfferPhase !== null || game.pendingDrawOffer !== null || game.pendingDeflection !== null;
-    $("menu-offer-draw").disabled = $("offer-draw").disabled;
     $("draw-offer").hidden = drawOfferPhase === null;
     $("game").inert = handoff || handoffPending || choosingFocus || drawOfferPhase !== null;
     $("battlefield").inert = isAiTurn();
@@ -4926,8 +5056,6 @@
       slot: runeButton ? Number(runeButton.dataset.slot) : null,
       startX: event.clientX,
       startY: event.clientY,
-      startedAt: performance.now(),
-      verticalIntent: false,
       started: false
     };
     source.draggable = false;
@@ -4946,10 +5074,6 @@
       return;
     }
     if (!state.started && distance >= 8) {
-      if (state.kind === "hand" && Math.abs(deltaY) >= Math.abs(deltaX) && performance.now() - state.startedAt < HAND_TOUCH_DRAG_DELAY_MS) {
-        state.verticalIntent = true;
-        return;
-      }
       if (!beginTouchDrag(state, event)) return;
     }
     if (!state.started) return;
@@ -4988,9 +5112,6 @@
         setDragHoverTarget(null);
         cancelSelection();
       }
-    } else if (!cancelled && state.kind === "hand" && state.verticalIntent) {
-      lastHandTap = null;
-      suppressHandClickUntil = performance.now() + 500;
     } else if (!cancelled && state.kind === "hand") {
       const now = performance.now();
       if (lastHandTap?.cardId === state.cardId && now - lastHandTap.time <= 400) {
@@ -5151,6 +5272,7 @@
   $("attack").addEventListener("click", selectAttack);
   $("attribute").addEventListener("click", selectAttribute);
   function resolveDeflectionResponse(action) {
+    if (buttonClickSoundState) buttonClickSoundState.actionSoundPlayed = true;
     $("deflection-choice-dialog").close();
     requestAnimationFrame(() => requestAnimationFrame(() => perform(action)));
   }
@@ -5279,7 +5401,6 @@
     }
   }
   $("download-ai-log").addEventListener("click", () => downloadAiLog($("ai-log-status")));
-  $("setup-download-ai-log").addEventListener("click", () => downloadAiLog($("setup-ai-log-status")));
   $("learning-retry").addEventListener("click", () => {
     if (!learningMatch?.pending) throw new Error("There is no pending learning update.");
     void saveLearningResult(learningMatch);
@@ -5318,7 +5439,10 @@
     pauseBoardAnimation();
     $("help-dialog").showModal();
   });
-  $("help-close").addEventListener("click", () => $("help-dialog").close());
+  $("help-close").addEventListener("click", () => {
+    $("help-dialog").close();
+    showMenu();
+  });
   $("help-dialog").addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -5334,8 +5458,6 @@
     $("history-dialog-content").append($("history-panel"));
     $("history-dialog").showModal();
   });
-  $("menu-offer-draw").addEventListener("click", () => $("offer-draw").click());
-  $("menu-concede").addEventListener("click", () => $("concede").click());
   $("history-close").addEventListener("click", () => {
     $("history-dialog").close();
     $("help-sidebar").append($("history-panel"));
@@ -5361,14 +5483,165 @@
     cancelAiTurn();
     pauseFeedback();
     pauseBoardAnimation();
+    setMusicMode(hasStarted && game.winner === null ? "game" : "menu");
     refreshSavedDecks();
-    $("menu-storage-status").textContent = storageIssue;
+    $("menu-storage-status").textContent = [storageIssue, audioSettingsWarning].filter(Boolean).join(" ");
     $("menu-resume").hidden = !hasStarted;
     $("menu-resume").textContent = game.winner === null ? "Resume game" : "View battlefield";
     $("menu-dialog").showModal();
+    startAmbientParticleFields();
+    menuRuneIndex = nextRandomMenuRuneIndex();
+    renderMenuRune();
+    animateMenuRuneIn();
+    startMenuRuneCarousel();
   }
+  function startAmbientParticleFields() {
+    startMenuFireGlow();
+    if (ambientParticlesInitialized) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      ambientParticlesInitialized = true;
+      return;
+    }
+    const smokeCount = 10;
+    const emberCount = 56;
+    const emberColors = Object.entries(RUNE_PARTICLE_COLORS).map(([name, palette]) => name === "black" ? "#aab5c8" : palette.color);
+    for (const field of [$("menu-particles"), $("game-particles")]) {
+      for (let index = 0; index < smokeCount + emberCount; index++) {
+        const particle = document.createElement("span");
+        const isSmoke = index < smokeCount;
+        particle.className = isSmoke ? "menu-smoke" : "menu-ember";
+        particle.style.setProperty("--particle-x", `${Math.random() * 100}%`);
+        particle.style.setProperty("--particle-drift", `${Math.round(Math.random() * 140 - 70)}px`);
+        particle.style.setProperty("--particle-duration", `${(isSmoke ? 9 + Math.random() * 5 : 4 + Math.random() * 5).toFixed(2)}s`);
+        particle.style.setProperty("--particle-delay", `${(-Math.random() * 10).toFixed(2)}s`);
+        if (isSmoke) {
+          particle.style.setProperty("--particle-width", `${28 + Math.random() * 44}px`);
+          particle.style.setProperty("--particle-height", `${56 + Math.random() * 72}px`);
+        } else {
+          particle.style.setProperty("--particle-size", `${2.5 + Math.random() * 3}px`);
+          const chooseEmberColor = () => {
+            const currentColor = particle.style.getPropertyValue("--particle-color");
+            const choices = emberColors.filter((color) => color !== currentColor);
+            particle.style.setProperty("--particle-color", choices[Math.floor(Math.random() * choices.length)]);
+          };
+          chooseEmberColor();
+          particle.addEventListener("animationiteration", chooseEmberColor);
+        }
+        field.append(particle);
+      }
+    }
+    ambientParticlesInitialized = true;
+  }
+  function startMenuFireGlow() {
+    if (menuFireGlowTimer !== null) return;
+    const field = $("menu-particles");
+    const gameBackground = $("game");
+    const applyNextColor = () => {
+      menuFireGlowColorIndex = (menuFireGlowColorIndex + 1) % MENU_FIRE_GLOW_COLORS.length;
+      const color = MENU_FIRE_GLOW_COLORS[menuFireGlowColorIndex];
+      field.style.setProperty("--menu-fire-color", color);
+      gameBackground.style.setProperty("--menu-fire-color", color);
+    };
+    applyNextColor();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    menuFireGlowTimer = window.setInterval(applyNextColor, 18e3);
+  }
+  function nextRandomMenuRuneIndex() {
+    if (menuRuneCards.length < 2) return 0;
+    if (!menuRuneQueue.length) {
+      menuRuneQueue = menuRuneCards.map((_, index) => index);
+      for (let index = menuRuneQueue.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [menuRuneQueue[index], menuRuneQueue[swapIndex]] = [menuRuneQueue[swapIndex], menuRuneQueue[index]];
+      }
+      if (menuRuneQueue[menuRuneQueue.length - 1] === menuRuneIndex) {
+        [menuRuneQueue[menuRuneQueue.length - 1], menuRuneQueue[menuRuneQueue.length - 2]] = [menuRuneQueue[menuRuneQueue.length - 2], menuRuneQueue[menuRuneQueue.length - 1]];
+      }
+    }
+    return menuRuneQueue.pop();
+  }
+  function renderMenuRune() {
+    const card = menuRuneCards[menuRuneIndex];
+    const slide = $("menu-rune-slide");
+    const visual = artwork(card, false);
+    addMenuRuneParticles(visual, card);
+    slide.replaceChildren(visual);
+    slide.setAttribute("aria-label", `${card.name}, rune ${menuRuneIndex + 1} of ${menuRuneCards.length}`);
+  }
+  function changeMenuRune() {
+    if (menuCarouselAnimating) return;
+    const slide = $("menu-rune-slide");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      menuRuneIndex = nextRandomMenuRuneIndex();
+      renderMenuRune();
+      return;
+    }
+    menuCarouselAnimating = true;
+    const exit = slide.animate([
+      { transform: "translateY(0)", opacity: 1 },
+      { transform: "translateY(-120vh)", opacity: 0 }
+    ], { duration: 760, easing: "ease-in" });
+    exit.onfinish = () => {
+      exit.cancel();
+      if (!$("menu-dialog").open) {
+        menuCarouselAnimating = false;
+        return;
+      }
+      menuRuneIndex = nextRandomMenuRuneIndex();
+      renderMenuRune();
+      const enter = slide.animate([
+        { transform: "translateY(120%)", opacity: 0 },
+        { transform: "translateY(0)", opacity: 1 }
+      ], { duration: 420, easing: "ease-out" });
+      enter.onfinish = () => {
+        enter.cancel();
+        menuCarouselAnimating = false;
+      };
+    };
+  }
+  function animateMenuRuneIn() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const slide = $("menu-rune-slide");
+    const animation = slide.animate([
+      { transform: "translateY(120%)", opacity: 0 },
+      { transform: "translateY(0)", opacity: 1 }
+    ], { duration: 420, easing: "ease-out" });
+    animation.onfinish = () => animation.cancel();
+  }
+  function startMenuRuneCarousel() {
+    if (menuCarouselTimer !== null) {
+      clearInterval(menuCarouselTimer);
+      menuCarouselTimer = null;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    menuCarouselTimer = window.setInterval(() => changeMenuRune(), 4e3);
+  }
+  function stopMenuRuneCarousel() {
+    if (menuCarouselTimer === null) return;
+    clearInterval(menuCarouselTimer);
+    menuCarouselTimer = null;
+  }
+  var menuRuneCarousel = $("menu-rune-carousel");
+  menuRuneCarousel.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.pointerType === "mouse" && event.button !== 0) return;
+    menuCarouselSwipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    menuRuneCarousel.setPointerCapture(event.pointerId);
+  });
+  menuRuneCarousel.addEventListener("pointerup", (event) => {
+    if (!menuCarouselSwipe || event.pointerId !== menuCarouselSwipe.pointerId) return;
+    const deltaX = event.clientX - menuCarouselSwipe.x;
+    const deltaY = event.clientY - menuCarouselSwipe.y;
+    menuCarouselSwipe = null;
+    if (Math.abs(deltaX) < 40 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    changeMenuRune();
+  });
+  menuRuneCarousel.addEventListener("pointercancel", () => {
+    menuCarouselSwipe = null;
+  });
+  $("menu-dialog").addEventListener("close", () => {
+    stopMenuRuneCarousel();
+  });
   function showSetup() {
-    $("setup-ai-log-status").textContent = "";
     updateSetup();
     $("setup-dialog").showModal();
   }
@@ -5432,6 +5705,33 @@
     else showMenu();
   }
   $("open-menu").addEventListener("click", showMenu);
+  $("menu-settings").addEventListener("click", () => {
+    $("menu-dialog").close();
+    $("ambience-settings-dialog").showModal();
+    $("master-volume").focus();
+  });
+  $("ambience-settings-back").addEventListener("click", () => {
+    saveAudioSettings();
+    $("ambience-settings-dialog").close();
+    showMenu();
+  });
+  $("ambience-settings-dialog").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    saveAudioSettings();
+    $("ambience-settings-dialog").close();
+    showMenu();
+  });
+  $("audio-defaults-reset").addEventListener("click", () => {
+    $("audio-defaults-confirm-dialog").showModal();
+  });
+  $("audio-defaults-cancel").addEventListener("click", () => {
+    $("audio-defaults-confirm-dialog").close();
+  });
+  $("audio-defaults-confirm").addEventListener("click", () => {
+    $("audio-defaults-confirm-dialog").close();
+    applyAudioSettings(DEFAULT_AUDIO_SETTINGS);
+    saveAudioSettings();
+  });
   $("menu-resume").addEventListener("click", () => {
     $("menu-dialog").close();
     scheduleAiTurn();
@@ -5455,7 +5755,7 @@
   function openNewGameSetup() {
     refreshSavedDecks();
     if (!setupDecks.length) {
-      setupDecks = [0, 1].map(() => ({ choice: "random" }));
+      setupDecks = [0, 1].map(() => ({ choice: "random-all" }));
     }
     showSetup();
   }
@@ -5566,26 +5866,14 @@
     if ($("setup-dialog").open) updateSetup();
   });
   for (let player = 0; player < 2; player++) {
+    $(`setup-deck-button-${player}`).addEventListener("click", () => openSetupDeckPicker(player));
     $(`setup-deck-${player}`).addEventListener("change", (event) => {
       const choice = event.target.value;
-      setupDecks[player] = choice === "custom" ? customDecks[player] : choice === "random" ? { choice } : { choice, deck: getChosenDeck(choice) };
-      updateSetup();
-    });
-    $(`setup-edit-${player}`).addEventListener("click", () => {
-      $("setup-dialog").close();
-      openDeckEditor("setup", player);
-    });
-    $(`setup-generate-${player}`).addEventListener("click", () => {
-      if (customDecks[player] && !window.confirm("Replace this player's unsaved custom deck with a generated deck?")) return;
-      customDecks[player] = {
-        choice: "custom",
-        label: `Generated ${setupMode === "ai" && player === 1 ? "AI" : `Player ${player + 1}`} deck`,
-        deck: generateRandomDeck()
-      };
-      setupDecks[player] = customDecks[player];
+      setupDecks[player] = choice === "custom" ? customDecks[player] : choice.startsWith("random-") ? { choice } : { choice, deck: getChosenDeck(choice) };
       updateSetup();
     });
   }
+  $("setup-deck-picker-close").addEventListener("click", () => $("setup-deck-picker").close());
   $("setup-back").addEventListener("click", () => {
     $("setup-dialog").close();
     showMenu();
@@ -5638,13 +5926,13 @@
     const randomChoices = [];
     const deckDetails = [];
     const decks = setupDecks.map((entry, player) => {
-      if (entry.choice !== "random") {
+      if (entry.choice !== "random-all" && entry.choice !== "random-prebuilt" && entry.choice !== "random-saved") {
         const name = entry.choice === "custom" ? entry.label : entry.choice.startsWith("preset:") ? prebuiltDecks.find((deck) => `preset:${deck.id}` === entry.choice).name : entry.choice.slice(6);
         deckDetails.push({ player, choice: entry.choice, name });
         return entry.deck.slice();
       }
-      const chosen = chooseRandomDeck(savedDecks);
-      deckDetails.push({ player, choice: "random", name: chosen.name });
+      const chosen = entry.choice === "random-all" ? chooseRandomDeck(savedDecks) : entry.choice === "random-prebuilt" ? chooseRandomPrebuiltDeck() : chooseRandomSavedDeck(savedDecks);
+      deckDetails.push({ player, choice: entry.choice, name: chosen.name });
       randomChoices.push(`${setupMode === "ai" && player === 1 ? "AI" : `Player ${player + 1}`}: ${chosen.name}`);
       return chosen.deck.slice();
     });
@@ -5694,6 +5982,7 @@
     }
     $("ai-log-status").textContent = "";
     hasStarted = true;
+    setMusicMode("game", true);
     $("action-history").replaceChildren();
     $("history-empty").hidden = false;
     if (randomStarter) {
@@ -5726,6 +6015,7 @@
     startingPlayer = 1 - startingPlayer;
     visualColumnOrder = [[0, 1, 2, 3], [0, 1, 2, 3]];
     game = createGame(playerDecks, startingPlayer, game.runeLimit);
+    setMusicMode("game");
     roundNumber++;
     if (aiLog) recordAiLogRound(aiLog, roundNumber, game);
     const starterName = gameMode === "ai" && startingPlayer === 1 ? "AI" : `Player ${startingPlayer + 1}`;
@@ -5919,6 +6209,434 @@
   }
   window.addEventListener("resize", updateBoardOverlays);
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(updateBoardOverlays).observe($("rune-board"));
+  var ambience = $("background-ambience");
+  var musicPlayer = $("background-music");
+  var masterVolume = $("master-volume");
+  var masterVolumeValue = $("master-volume-value");
+  var musicVolume = $("music-volume");
+  var musicVolumeValue = $("music-volume-value");
+  var soundEffectVolume = $("sound-effect-volume");
+  var soundEffectVolumeValue = $("sound-effect-volume-value");
+  var ambienceVolume = $("ambience-volume");
+  var ambienceVolumeValue = $("ambience-volume-value");
+  var audioSettingsStatus = $("audio-settings-status");
+  var musicPlaybackStatus = $("music-playback-status");
+  var AUDIO_SETTINGS_STORAGE_KEY = "rune-manic-audio-settings";
+  var DEFAULT_AUDIO_SETTINGS = Object.freeze({ master: 1, music: 0.35, soundEffects: 0.35, ambience: 0.25 });
+  var audioSettingsWarning = "";
+  function readAudioSettings() {
+    try {
+      const serialized = window.localStorage.getItem(AUDIO_SETTINGS_STORAGE_KEY);
+      if (serialized === null) return { ...DEFAULT_AUDIO_SETTINGS };
+      const saved = JSON.parse(serialized);
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+        throw new Error("Saved audio settings have an invalid format.");
+      }
+      const readVolume = (key) => {
+        const value2 = saved[key];
+        if (value2 === void 0) return DEFAULT_AUDIO_SETTINGS[key];
+        if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0 || value2 > 1) {
+          throw new Error(`Saved ${key} volume must be between 0 and 1.`);
+        }
+        return value2;
+      };
+      return {
+        master: readVolume("master"),
+        music: readVolume("music"),
+        soundEffects: readVolume("soundEffects"),
+        ambience: readVolume("ambience")
+      };
+    } catch (error) {
+      audioSettingsWarning = `Saved audio settings could not be loaded: ${error.message}`;
+      audioSettingsStatus.textContent = audioSettingsWarning;
+      console.error("Could not load saved audio settings:", error);
+      return { ...DEFAULT_AUDIO_SETTINGS };
+    }
+  }
+  var savedAudioSettings = readAudioSettings();
+  var AMBIENCE_TRACK = "Sound/welbornworks-thetower-328520.mp3";
+  var GAME_MUSIC_TRACKS = [
+    "Sound/rubyzephyr-fantasy-rpg-exploration-v2-461303.mp3",
+    "Sound/sonican-wizard-rider-enchanted-fantasy-orchestral-loop-379413.mp3"
+  ];
+  var MENU_MUSIC_TRACK = "Sound/sonican-magical-dramedy-orchestral-sneaky-spell-357667.mp3";
+  var MUSIC_FADE_DURATION = 2e3;
+  var GAME_MUSIC_GAP = 1e4;
+  var SOUND_EFFECT_SOURCES = {
+    attack: "Sound/rune attack.mp3",
+    destroyed: "Sound/Rune Destroyed.mp3",
+    move: "Sound/rune played.mp3",
+    played: "Sound/rune played.mp3",
+    upgrade: "Sound/rune upgrade.mp3",
+    noDamageAttribute: "Sound/No damage attribute.mp3",
+    endTurn: "Sound/endturn.mp3"
+  };
+  var SOUND_EFFECT_VOLUME_GAINS = {
+    attack: 0.5,
+    destroyed: 0.5,
+    move: 0.5,
+    played: 0.5,
+    upgrade: 1,
+    noDamageAttribute: 1,
+    endTurn: 1
+  };
+  var musicMode = null;
+  var currentMusicMode = null;
+  var currentMusicSource = "";
+  var musicBlocked = false;
+  var musicUnavailable = false;
+  var ambienceBlocked = false;
+  var ambienceUnavailable = false;
+  var ambienceInitialized = false;
+  var musicGain = 1;
+  var musicFadeTimer = null;
+  var musicGapTimer = null;
+  var musicGeneration = 0;
+  var failedMusicGeneration = null;
+  var gameMusicQueue = [];
+  var lastGameMusicTrack = null;
+  var gameTrackFadeStarted = false;
+  var waitingForGameTrack = false;
+  var consecutiveGameTrackFailures = 0;
+  var reportedSoundEffectErrors = /* @__PURE__ */ new Set();
+  var activeSoundEffects = /* @__PURE__ */ new Map();
+  var masterVolumeBase = savedAudioSettings.master;
+  var musicBaseVolume = savedAudioSettings.music;
+  var soundEffectBaseVolume = savedAudioSettings.soundEffects;
+  var ambienceBaseVolume = savedAudioSettings.ambience;
+  var buttonClickSoundState = null;
+  function updateAudioControlValues() {
+    const controls = [
+      [masterVolume, masterVolumeValue, masterVolumeBase],
+      [musicVolume, musicVolumeValue, musicBaseVolume],
+      [soundEffectVolume, soundEffectVolumeValue, soundEffectBaseVolume],
+      [ambienceVolume, ambienceVolumeValue, ambienceBaseVolume]
+    ];
+    for (const [slider, output, value2] of controls) {
+      slider.value = String(value2);
+      output.value = `${Math.round(value2 * 100)}%`;
+    }
+  }
+  function applyAudioSettings(settings) {
+    masterVolumeBase = settings.master;
+    musicBaseVolume = settings.music;
+    soundEffectBaseVolume = settings.soundEffects;
+    ambienceBaseVolume = settings.ambience;
+    updateAudioControlValues();
+    updateAudioVolumes();
+  }
+  function saveAudioSettings() {
+    try {
+      window.localStorage.setItem(AUDIO_SETTINGS_STORAGE_KEY, JSON.stringify({
+        master: masterVolumeBase,
+        music: musicBaseVolume,
+        soundEffects: soundEffectBaseVolume,
+        ambience: ambienceBaseVolume
+      }));
+      audioSettingsWarning = "";
+      audioSettingsStatus.textContent = "";
+      return true;
+    } catch (error) {
+      audioSettingsWarning = `Audio settings could not be saved: ${error.message}`;
+      audioSettingsStatus.textContent = audioSettingsWarning;
+      console.error("Could not save audio settings:", error);
+      return false;
+    }
+  }
+  function getSoundEffectVolume(effect) {
+    return masterVolumeBase * soundEffectBaseVolume * SOUND_EFFECT_VOLUME_GAINS[effect];
+  }
+  function playSoundEffect(effect) {
+    if (buttonClickSoundState) buttonClickSoundState.actionSoundPlayed = true;
+    const player = new Audio(SOUND_EFFECT_SOURCES[effect]);
+    player.volume = getSoundEffectVolume(effect);
+    activeSoundEffects.set(player, effect);
+    const removePlayer = () => activeSoundEffects.delete(player);
+    player.addEventListener("ended", removePlayer, { once: true });
+    player.addEventListener("error", removePlayer, { once: true });
+    player.play().catch((error) => {
+      removePlayer();
+      if (reportedSoundEffectErrors.has(effect)) return;
+      reportedSoundEffectErrors.add(effect);
+      console.error(`Could not play the ${effect} sound effect:`, error);
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (!button || button.disabled) return;
+    const state = { button, actionSoundPlayed: false };
+    buttonClickSoundState = state;
+    window.setTimeout(() => {
+      if (buttonClickSoundState === state) buttonClickSoundState = null;
+    }, 0);
+  }, true);
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (!button || buttonClickSoundState?.button !== button) return;
+    const { actionSoundPlayed } = buttonClickSoundState;
+    buttonClickSoundState = null;
+    if (!actionSoundPlayed) playSoundEffect("endTurn");
+  });
+  document.addEventListener("change", (event) => {
+    if (!event.isTrusted || !(event.target instanceof HTMLSelectElement)) return;
+    playSoundEffect("endTurn");
+  }, true);
+  function updateAudioVolumes() {
+    musicPlayer.volume = musicBaseVolume * masterVolumeBase * musicGain;
+    ambience.volume = ambienceBaseVolume * masterVolumeBase;
+    for (const [player, effect] of activeSoundEffects) {
+      player.volume = getSoundEffectVolume(effect);
+    }
+  }
+  updateAudioControlValues();
+  updateAudioVolumes();
+  masterVolume.addEventListener("input", () => {
+    masterVolumeBase = Number(masterVolume.value);
+    masterVolumeValue.value = `${Math.round(masterVolumeBase * 100)}%`;
+    updateAudioVolumes();
+    saveAudioSettings();
+  });
+  musicVolume.addEventListener("input", () => {
+    musicBaseVolume = Number(musicVolume.value);
+    musicVolumeValue.value = `${Math.round(musicBaseVolume * 100)}%`;
+    updateAudioVolumes();
+    saveAudioSettings();
+  });
+  soundEffectVolume.addEventListener("input", () => {
+    soundEffectBaseVolume = Number(soundEffectVolume.value);
+    soundEffectVolumeValue.value = `${Math.round(soundEffectBaseVolume * 100)}%`;
+    updateAudioVolumes();
+    saveAudioSettings();
+  });
+  ambienceVolume.addEventListener("input", () => {
+    ambienceBaseVolume = Number(ambienceVolume.value);
+    ambienceVolumeValue.value = `${Math.round(ambienceBaseVolume * 100)}%`;
+    updateAudioVolumes();
+    saveAudioSettings();
+  });
+  function clearMusicFade() {
+    if (musicFadeTimer !== null) clearInterval(musicFadeTimer);
+    musicFadeTimer = null;
+  }
+  function clearMusicGestureListeners() {
+    document.removeEventListener("pointerdown", startMusicOnGesture);
+    document.removeEventListener("keydown", startMusicOnGesture);
+  }
+  function clearAmbienceGestureListeners() {
+    document.removeEventListener("pointerdown", startAmbienceOnGesture);
+    document.removeEventListener("keydown", startAmbienceOnGesture);
+  }
+  function reportAmbienceUnavailable(error) {
+    if (!ambienceUnavailable) console.error("Ambience playback failed:", error);
+    ambienceUnavailable = true;
+    ambienceBlocked = false;
+    clearAmbienceGestureListeners();
+    musicPlaybackStatus.textContent = `Ambience could not be played: ${error.message}`;
+  }
+  function handleAmbiencePlaybackError(error) {
+    if (error.name === "NotAllowedError") {
+      ambienceBlocked = true;
+      document.addEventListener("pointerdown", startAmbienceOnGesture);
+      document.addEventListener("keydown", startAmbienceOnGesture);
+      return;
+    }
+    reportAmbienceUnavailable(error);
+  }
+  function playAmbience() {
+    ambience.play().then(() => {
+      ambienceBlocked = false;
+      ambienceUnavailable = false;
+      clearAmbienceGestureListeners();
+    }).catch(handleAmbiencePlaybackError);
+  }
+  function startAmbienceLoop() {
+    if (ambienceInitialized) return;
+    ambienceInitialized = true;
+    ambience.src = AMBIENCE_TRACK;
+    ambience.loop = true;
+    playAmbience();
+  }
+  function startAmbienceOnGesture() {
+    if (!ambienceBlocked) return;
+    clearAmbienceGestureListeners();
+    ambienceBlocked = false;
+    playAmbience();
+  }
+  function fadeMusicTo(targetGain, duration, onComplete) {
+    clearMusicFade();
+    const initialGain = musicGain;
+    const startedAt = performance.now();
+    if (duration <= 0) {
+      musicGain = targetGain;
+      updateAudioVolumes();
+      onComplete?.();
+      return;
+    }
+    musicFadeTimer = setInterval(() => {
+      const progress = Math.min(1, (performance.now() - startedAt) / duration);
+      musicGain = initialGain + (targetGain - initialGain) * progress;
+      updateAudioVolumes();
+      if (progress === 1) {
+        clearMusicFade();
+        onComplete?.();
+      }
+    }, 40);
+  }
+  function reportMusicUnavailable(error) {
+    if (!musicUnavailable) console.error("Music playback failed:", error);
+    musicUnavailable = true;
+    musicBlocked = false;
+    clearMusicGestureListeners();
+    musicPlaybackStatus.textContent = `Music could not be played: ${error.message}`;
+  }
+  function handleMusicPlaybackError(error, generation) {
+    if (generation !== musicGeneration || failedMusicGeneration === generation) return;
+    if (error.name === "NotAllowedError") {
+      musicBlocked = true;
+      document.addEventListener("pointerdown", startMusicOnGesture);
+      document.addEventListener("keydown", startMusicOnGesture);
+      musicPlaybackStatus.textContent = "Music will start after your first interaction with the page.";
+      return;
+    }
+    if (musicMode === "game" && currentMusicMode === "game") {
+      if (failedMusicGeneration === generation) return;
+      failedMusicGeneration = generation;
+      reportMusicUnavailable(error);
+      clearMusicFade();
+      musicGain = 0;
+      updateAudioVolumes();
+      consecutiveGameTrackFailures++;
+      if (consecutiveGameTrackFailures >= GAME_MUSIC_TRACKS.length) {
+        musicPlaybackStatus.textContent = `Game music stopped after ${consecutiveGameTrackFailures} consecutive track failures: ${error.message}`;
+        return;
+      }
+      scheduleNextGameTrack(0);
+      return;
+    }
+    reportMusicUnavailable(error);
+  }
+  function startMusicOnGesture() {
+    if (!musicBlocked) return;
+    clearMusicGestureListeners();
+    musicBlocked = false;
+    resumeMusic(true);
+  }
+  function resumeMusic(fadeIn) {
+    const generation = ++musicGeneration;
+    clearMusicFade();
+    musicGain = fadeIn ? 0 : 1;
+    updateAudioVolumes();
+    musicPlayer.play().then(() => {
+      if (generation !== musicGeneration) return;
+      musicBlocked = false;
+      clearMusicGestureListeners();
+      if (musicMode === "game") consecutiveGameTrackFailures = 0;
+      if (fadeIn) fadeMusicTo(1, MUSIC_FADE_DURATION);
+      musicPlaybackStatus.textContent = "";
+    }).catch((error) => {
+      if (generation !== musicGeneration) return;
+      handleMusicPlaybackError(error, generation);
+    });
+  }
+  function nextGameMusicTrack() {
+    if (!gameMusicQueue.length) {
+      gameMusicQueue = GAME_MUSIC_TRACKS.slice();
+      for (let index = gameMusicQueue.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [gameMusicQueue[index], gameMusicQueue[swapIndex]] = [gameMusicQueue[swapIndex], gameMusicQueue[index]];
+      }
+      if (gameMusicQueue.length > 1 && gameMusicQueue[gameMusicQueue.length - 1] === lastGameMusicTrack) {
+        [gameMusicQueue[0], gameMusicQueue[gameMusicQueue.length - 1]] = [gameMusicQueue[gameMusicQueue.length - 1], gameMusicQueue[0]];
+      }
+    }
+    lastGameMusicTrack = gameMusicQueue.pop();
+    return lastGameMusicTrack;
+  }
+  function startMusicTrack(source, loop, fadeIn = true) {
+    if (musicGapTimer !== null) clearTimeout(musicGapTimer);
+    musicGapTimer = null;
+    waitingForGameTrack = false;
+    clearMusicFade();
+    const generation = ++musicGeneration;
+    failedMusicGeneration = null;
+    currentMusicSource = source;
+    currentMusicMode = musicMode;
+    gameTrackFadeStarted = false;
+    musicUnavailable = false;
+    musicPlaybackStatus.textContent = "";
+    musicPlayer.src = source;
+    musicPlayer.loop = loop;
+    musicPlayer.currentTime = 0;
+    musicGain = fadeIn ? 0 : 1;
+    updateAudioVolumes();
+    musicPlayer.play().then(() => {
+      if (generation !== musicGeneration) return;
+      musicBlocked = false;
+      clearMusicGestureListeners();
+      if (musicMode === "game") consecutiveGameTrackFailures = 0;
+      if (fadeIn) fadeMusicTo(1, MUSIC_FADE_DURATION);
+      musicPlaybackStatus.textContent = "";
+    }).catch((error) => {
+      if (generation !== musicGeneration) return;
+      handleMusicPlaybackError(error, generation);
+    });
+  }
+  function setMusicMode(mode, restart = false) {
+    if (!restart && musicMode === mode && currentMusicMode === mode && currentMusicSource) return;
+    if (mode === "game" && (musicMode !== mode || currentMusicMode !== mode || restart)) {
+      gameMusicQueue = [];
+      lastGameMusicTrack = null;
+      consecutiveGameTrackFailures = 0;
+    }
+    musicMode = mode;
+    if (musicGapTimer !== null) clearTimeout(musicGapTimer);
+    musicGapTimer = null;
+    waitingForGameTrack = false;
+    const source = mode === "menu" ? MENU_MUSIC_TRACK : nextGameMusicTrack();
+    const loop = mode === "menu";
+    if (!currentMusicSource || musicPlayer.paused || musicGain === 0) {
+      startMusicTrack(source, loop);
+      return;
+    }
+    const generation = ++musicGeneration;
+    fadeMusicTo(0, MUSIC_FADE_DURATION, () => {
+      if (generation === musicGeneration) startMusicTrack(source, loop);
+    });
+  }
+  function scheduleNextGameTrack(delay = GAME_MUSIC_GAP) {
+    if (musicGapTimer !== null) clearTimeout(musicGapTimer);
+    waitingForGameTrack = true;
+    musicGapTimer = setTimeout(() => {
+      musicGapTimer = null;
+      if (musicMode === "game") startMusicTrack(nextGameMusicTrack(), false);
+    }, delay);
+  }
+  musicPlayer.addEventListener("timeupdate", () => {
+    if (musicMode !== "game" || musicPlayer.loop || gameTrackFadeStarted || !Number.isFinite(musicPlayer.duration)) return;
+    const remaining = musicPlayer.duration - musicPlayer.currentTime;
+    if (remaining > 0 && remaining <= MUSIC_FADE_DURATION / 1e3) {
+      gameTrackFadeStarted = true;
+      fadeMusicTo(0, remaining * 1e3);
+    }
+  });
+  musicPlayer.addEventListener("ended", () => {
+    if (musicMode !== "game") return;
+    clearMusicFade();
+    musicGain = 0;
+    updateAudioVolumes();
+    scheduleNextGameTrack();
+  });
+  musicPlayer.addEventListener("error", () => {
+    const message2 = musicPlayer.error?.message || `Media error code ${musicPlayer.error?.code ?? "unknown"}`;
+    handleMusicPlaybackError(new Error(message2), musicGeneration);
+  });
+  ambience.addEventListener("error", () => {
+    const message2 = ambience.error?.message || `Media error code ${ambience.error?.code ?? "unknown"}`;
+    reportAmbienceUnavailable(new Error(message2));
+  });
+  startAmbienceLoop();
   render();
   showMenu();
 })();
