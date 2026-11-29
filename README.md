@@ -98,7 +98,7 @@ npm run build
 
 ## Build an Android APK
 
-The Android app is a portrait-locked Capacitor wrapper and bundles the web app and its card artwork for offline play. Install Node.js 22 or newer, JDK 17 or newer, and Android SDK Platform 36; configure `JAVA_HOME` and `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) before building.
+The Android app is a portrait-locked, immersive Capacitor wrapper and bundles the web app and its card artwork for offline play. It hides the Android status and navigation bars; swipe from an edge to reveal them temporarily. Install Node.js 22 or newer, JDK 17 or newer, and Android SDK Platform 36; configure `JAVA_HOME` and `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) before building.
 
 Run:
 
