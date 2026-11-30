@@ -30,7 +30,7 @@
       rank: 2,
       colors: ["green", "purple"],
       attribute: "soulbind",
-      attributeText: "Link this rune to another friendly rune. Whenever it takes damage, Soulbind takes that damage instead.",
+      attributeText: "Link this rune to another friendly rune. Soulbind takes up to 2 HP of each hit; any remainder is dealt to the linked rune.",
       image: "Cards online/RM_Card_G2 Regrowth.png"
     },
     leech: {
@@ -38,7 +38,7 @@
       rank: 2,
       colors: ["purple", "black"],
       attribute: "leech",
-      attributeText: "When dealing damage, restores 1 HP, up to its maximum HP.",
+      attributeText: "Use this rune to steal 1 HP from another friendly rune; restore 1 damage or gain 1 temporary HP.",
       image: "Cards online/RM_Card_P2 Leech.png"
     },
     ambush: {
@@ -154,7 +154,7 @@
       image: "Cards online/RM_Card_B2 Reach Major4.png"
     },
     amplifying: {
-      name: "Amplifying",
+      name: "Amplify",
       rank: 3,
       colors: ["green", "blue"],
       attribute: "amplifying",
@@ -178,7 +178,7 @@
       image: "Cards online/RM_Card_B4 Splinter4.png"
     },
     mending: {
-      name: "Mending",
+      name: "Mend",
       rank: 1,
       colors: ["orange", "purple"],
       attribute: "mending",
@@ -186,7 +186,7 @@
       image: "Cards online/RM_Card_O1 Mending4.png"
     },
     deflecting: {
-      name: "Deflecting",
+      name: "Deflect",
       rank: 1,
       colors: ["orange"],
       attribute: "deflecting",
@@ -202,7 +202,7 @@
       image: "Cards online/RM_Card_O1 Phoenix.png"
     },
     deflectingMajor: {
-      name: "Deflecting Major",
+      name: "Deflect Major",
       rank: 2,
       colors: ["orange"],
       attribute: "deflecting-major",
@@ -218,7 +218,7 @@
       image: "Cards online/RM_Card_O2 Fire4.png"
     },
     acid: {
-      name: "Acid",
+      name: "Inferno",
       rank: 2,
       colors: ["orange"],
       attribute: "acid",
@@ -274,7 +274,7 @@
       image: "Cards online/RM_Card_G2 transmute4.png"
     },
     haunting: {
-      name: "Haunting",
+      name: "Haunt",
       rank: 1,
       colors: ["purple"],
       attribute: "haunting",
@@ -318,7 +318,7 @@
       rank: 3,
       colors: ["purple"],
       attribute: "necrotic",
-      attributeText: "When one of your rune is destroyed, roll a dice, on 3+ add a Haunting rune to your hand",
+      attributeText: "When one of your rune is destroyed, roll a dice, on 3+ add a Haunt rune to your hand",
       image: "Cards online/RM_Card_P3 Necromantic4.png"
     },
     soul: {
@@ -330,15 +330,15 @@
       image: "Cards online/RM_Card_P4 Soul4.png"
     },
     brawling: {
-      name: "Brawling",
+      name: "Scrapper",
       rank: 1,
       colors: ["red", "black"],
       attribute: "brawling",
-      attributeText: "This rune has +1 to its hit points.",
+      attributeText: "This rune has +1 HP and deals 1 less damage in retaliation when defending (minimum 0).",
       image: "Cards online/RM_Card_R1 Brawler4.png"
     },
     piercing: {
-      name: "Piercing",
+      name: "Pierce",
       rank: 2,
       colors: ["black"],
       attribute: "piercing",
@@ -346,15 +346,15 @@
       image: "Cards online/RM_Card_R2 Piercing4.png"
     },
     uprising: {
-      name: "Uprising",
+      name: "Uprise",
       rank: 2,
       colors: ["red"],
       attribute: "uprising",
-      attributeText: "When attacking, gets +1 attack if you have at least one Brawling rune in play.",
+      attributeText: "When attacking, gets +1 attack if you have at least one Scrapper rune in play.",
       image: "Cards online/RM_Card_R2 Uprising4.png"
     },
     piercingMajor: {
-      name: "Piercing Major",
+      name: "Pierce Major",
       rank: 3,
       colors: ["black"],
       attribute: "piercing-major",
@@ -388,7 +388,7 @@
   var NO_PROGRESS_TURN_LIMIT = 4;
   var CARD_FIELDS = ["name", "rank", "colors", "attribute", "attributeText", "image"];
   var SUPPORTED_ATTRIBUTES = ["hardened", "any-next-rank", "fortitude", "brawling", "piercing", "piercing-major", "mending", "uprising", "haunting", "powerful", "fire", "magma", "intangible", "acid", "fire-ball", "deflecting", "deflecting-major", "lightning", "soul", "necrotic", "spectral", "bolt", "amplifying", "splinter", "masterful", "focus", "growth", "phoenix", "phantom", "cloak", "soulbind", "guardian", "ambush", "berserk", "frenzy", "snare", "leech", "martyr", "recall", "execution", "infusion", "command", "transpose"];
-  var DAMAGE_ATTRIBUTES = /* @__PURE__ */ new Set(["acid", "bolt", "fire", "fire-ball", "masterful", "magma", "soul"]);
+  var DAMAGE_ATTRIBUTES = /* @__PURE__ */ new Set(["acid", "bolt", "fire", "fire-ball", "leech", "masterful", "magma", "soul"]);
   function validateDeck(deck) {
     if (!Array.isArray(deck) || deck.length === 0) {
       throw new Error("A deck must contain at least one card.");
@@ -446,7 +446,6 @@
       lastNecroticRolls: [],
       lastPhoenixRolls: [],
       lastSplinterTriggers: [],
-      lastLeechHeals: [],
       lastSoulbindRedirects: [],
       nextSpectralEffectId: 0
     };
@@ -504,9 +503,9 @@
     if (attribute === "berserk") attackBonus += rune.damage;
     if (attribute === "uprising") {
       if (!owner || !Array.isArray(owner.slots)) {
-        throw new Error("Uprising's stats require its owner.");
+        throw new Error("Uprise's stats require its owner.");
       }
-      if (isAttacking && owner.slots.some((other) => other && currentCard(other).name === "Brawling")) {
+      if (isAttacking && owner.slots.some((other) => other && currentCard(other).attribute === "brawling")) {
         attackBonus++;
       }
     }
@@ -532,7 +531,7 @@
     const attribute = getRuneAttribute(source);
     const ambushBonus = targetIsDefending && attribute === "ambush" && !target.actionUsedThisTurn ? 1 : 0;
     const attack = getRuneStats(source, sourceOwner, { isAttacking: targetIsDefending }).attack + ambushBonus;
-    return targetIsDefending ? defendingDamage(source, target, attack, game2, targetPlayer, targetSlot) : Math.max(0, attack);
+    return targetIsDefending ? defendingDamage(source, target, attack, game2, targetPlayer, targetSlot) : Math.max(0, attack - (attribute === "brawling" ? 1 : 0));
   }
   function getAttackDamage(game2, sourceSlot, targetSlot) {
     const source = game2.players[game2.currentPlayer].slots[sourceSlot];
@@ -625,28 +624,28 @@
   function hasActiveSoulbind(game2, owner, target) {
     return activeSoulbindSlot(game2, owner, target) >= 0;
   }
-  function dealDamage(game2, rune, damage) {
+  function dealDamage(game2, rune, damage, soulbindRedirectLimit = 2) {
     const targetOwner = game2.players.findIndex((player) => player.slots.includes(rune));
     if (damage > 0 && targetOwner >= 0 && getRuneAttribute(rune) !== "soulbind") {
       const sourceSlot = activeSoulbindSlot(game2, targetOwner, rune);
       if (sourceSlot >= 0) {
-        applyDamage(game2.players[targetOwner].slots[sourceSlot], damage);
+        const redirectedDamage = Math.min(damage, soulbindRedirectLimit);
+        applyDamage(game2.players[targetOwner].slots[sourceSlot], redirectedDamage);
         game2.lastSoulbindRedirects.push({
           sourcePlayer: targetOwner,
           sourceSlot,
           targetPlayer: targetOwner,
           targetSlot: game2.players[targetOwner].slots.indexOf(rune),
-          damage
+          damage: redirectedDamage
         });
+        applyDamage(rune, damage - redirectedDamage);
         return;
       }
     }
     applyDamage(rune, damage);
   }
-  function restoreLeechHealth(game2, rune, owner, slot, damageDealt) {
-    if (damageDealt <= 0 || getRuneAttribute(rune) !== "leech" || getRuneStats(rune, game2.players[owner]).health <= 0 || rune.damage <= 0) return;
-    rune.damage--;
-    game2.lastLeechHeals.push({ player: owner, slot, card: currentCard(rune).name });
+  function payHitPointCost(game2, rune, cost) {
+    dealDamage(game2, rune, cost, Number.POSITIVE_INFINITY);
   }
   function incomingDamage(game2, target, source, damage, targetPlayer, targetSlot, rollDie, deflect = true) {
     if (!isDeflecting(target) || !deflect) return damage;
@@ -751,8 +750,6 @@
     if (getRuneAttribute(defender) === "splinter" && damageToAttacker > 0) {
       splinterDamage(defender, defenderPlayer, attackerPlayer, action.slot);
     }
-    restoreLeechHealth(game2, attacker, attackerPlayer, action.slot, damageToDefender);
-    restoreLeechHealth(game2, defender, defenderPlayer, action.target, damageToAttacker);
     const attackerDestroyed = getRuneStats(attacker, player).health <= 0;
     const defenderDestroyed = getRuneStats(defender, opponent).health <= 0;
     const backDestroyed = backRune && getRuneStats(backRune, opponent).health <= 0;
@@ -904,6 +901,14 @@
         for (let targetSlot = 0; targetSlot < SLOT_COUNT; targetSlot++) {
           const target = player.slots[targetSlot];
           if (target && target.damage > 0) {
+            actions.push({ type: "attribute", slot, targetPlayer: game2.currentPlayer, targetSlot });
+          }
+        }
+      }
+      if (attribute === "leech") {
+        for (let targetSlot = 0; targetSlot < SLOT_COUNT; targetSlot++) {
+          const target = player.slots[targetSlot];
+          if (targetSlot !== slot && target && getRuneStats(target, player).health > 0) {
             actions.push({ type: "attribute", slot, targetPlayer: game2.currentPlayer, targetSlot });
           }
         }
@@ -1093,7 +1098,6 @@
     next.lastNecroticRolls = [];
     next.lastPhoenixRolls = [];
     next.lastSplinterTriggers = [];
-    next.lastLeechHeals = [];
     next.lastSoulbindRedirects = [];
     const destroyedRunes = [];
     function destroy(playerIndex, slot) {
@@ -1168,7 +1172,7 @@
         delete rune.commandedActionAvailable;
         delete rune.focusCopy;
         delete rune.focusChoicePending;
-        if (getRuneAttribute(rune) === "growth") rune.temporaryHealth = 0;
+        if (["growth", "leech"].includes(getRuneAttribute(rune))) rune.temporaryHealth = 0;
         rune.stack.push(takeCard(player, action.cardId));
         rune.acted = true;
         rune.actionUsedThisTurn = true;
@@ -1193,9 +1197,9 @@
           const soulbindSlot = activeSoulbindSlot(next, next.currentPlayer, source);
           const soulbindHealth = soulbindSlot >= 0 ? getRuneStats(player.slots[soulbindSlot], player).health : 0;
           const soulbindCost = Math.min(action.targetSlots.length, soulbindHealth);
-          if (soulbindCost > 0) dealDamage(next, source, soulbindCost);
+          if (soulbindCost > 0) payHitPointCost(next, source, soulbindCost);
           const masterfulCost = action.targetSlots.length - soulbindCost;
-          if (masterfulCost > 0) dealDamage(next, source, masterfulCost);
+          if (masterfulCost > 0) payHitPointCost(next, source, masterfulCost);
           for (const slot of action.targetSlots) {
             const target2 = opponent.slots[slot];
             if (getRuneAttribute(target2) !== "intangible") {
@@ -1219,9 +1223,9 @@
           const soulbindSlot = activeSoulbindSlot(next, next.currentPlayer, source);
           const soulbindHealth = soulbindSlot >= 0 ? getRuneStats(player.slots[soulbindSlot], player).health : 0;
           const soulbindCost = Math.min(action.targetSlots.length, soulbindHealth);
-          if (soulbindCost > 0) dealDamage(next, source, soulbindCost);
+          if (soulbindCost > 0) payHitPointCost(next, source, soulbindCost);
           const boltCost = action.targetSlots.length - soulbindCost;
-          if (boltCost > 0) dealDamage(next, source, boltCost);
+          if (boltCost > 0) payHitPointCost(next, source, boltCost);
           const targets = [...new Set(action.targetSlots)].sort((a, b) => a - b);
           for (const slot of targets) {
             const target2 = opponent.slots[slot];
@@ -1286,7 +1290,7 @@
         const target = next.players[action.targetPlayer].slots[action.targetSlot];
         if (attribute === "infusion") {
           target.infusionAttackBonus = (target.infusionAttackBonus ?? 0) + 2;
-          dealDamage(next, source, 1);
+          payHitPointCost(next, source, 1);
           if (getRuneStats(source, player).health <= 0) destroy(next.currentPlayer, action.slot);
           updateWinner(next);
           break;
@@ -1297,6 +1301,19 @@
         }
         if (attribute === "mending") {
           target.damage--;
+          break;
+        }
+        if (attribute === "leech") {
+          dealDamage(next, target, 1);
+          if (getRuneStats(target, player).health <= 0) {
+            if (getRuneStats(source, player).health > 0 && getRuneAttribute(target) === "haunting") {
+              source.haunted = true;
+            }
+            destroy(action.targetPlayer, action.targetSlot);
+          }
+          if (source.damage > 0) source.damage--;
+          else source.temporaryHealth++;
+          updateWinner(next);
           break;
         }
         if (attribute === "amplifying") {
@@ -1479,6 +1496,20 @@
   var STORAGE_KEY = "rune-manic.saved-decks.v1";
   var cardKeys = new Map(Object.entries(cards).map(([key, card]) => [card, key]));
   var cardsByName = new Map(Object.values(cards).map((card) => [card.name.toLowerCase(), card]));
+  for (const [legacyName, card] of Object.entries({
+    acid: cards.acid,
+    deflecting: cards.deflecting,
+    "deflecting major": cards.deflectingMajor,
+    piercing: cards.piercing,
+    "piercing major": cards.piercingMajor,
+    uprising: cards.uprising,
+    amplifying: cards.amplifying,
+    brawling: cards.brawling,
+    haunting: cards.haunting,
+    mending: cards.mending
+  })) {
+    cardsByName.set(legacyName, card);
+  }
   var prebuiltDecks = [
     {
       id: "arcane",
@@ -1759,55 +1790,56 @@
 
   // src/rune-rules.js
   var rulings = [
-    [["hardened", "piercing", "piercing-major"], "Hardened reduces each incoming hit by 1 while defending, including damage from enemy attributes in either row. It does not reduce an attacker's retaliation damage or its own attribute costs. Piercing and Piercing Major ignore this damage reduction; Piercing can upgrade to Piercing Major."],
+    [["hardened", "piercing", "piercing-major"], "Hardened reduces each incoming hit by 1 while defending, including damage from enemy attributes in either row. It does not reduce an attacker's retaliation damage or its own attribute costs. Pierce and Pierce Major ignore this damage reduction; Pierce can upgrade to Pierce Major."],
+    [["brawling"], "Scrapper has +1 HP and deals 1 less damage in retaliation when defending, to a minimum of 0. This does not reduce the damage it takes from attackers."],
     [["any-next-rank"], "This rune can upgrade to any rune of the next rank, regardless of colour."],
-    [["brawling", "uprising"], "When attacking, Uprising gains +1 attack if its owner has at least one visible Brawling rune in play. Additional Brawling runes do not increase the bonus. Brawling underneath an upgrade does not count, and Focus copying Brawling is not a Brawling card. Uprising does not gain this bonus when retaliating."],
+    [["brawling", "uprising"], "When attacking, Uprise gains +1 attack if its owner has at least one visible Scrapper rune in play. Additional Scrapper runes do not increase the bonus. Scrapper underneath an upgrade does not count, and Focus copying Scrapper is not a Scrapper card. Uprise does not gain this bonus when retaliating."],
     [["fortitude"], "The health bonus and attack penalty remain in effect while defending, including when disabled."],
-    [["piercing-major"], "Piercing Major also gains +1 attack, including when attacking Intangible."],
-    [["mending"], "Mending uses an action to restore 1 damage to a damaged friendly rune, including itself, a friendly rune in the backline, or friendly Intangible. It cannot target an opponent's rune or an undamaged rune, or restore lost temporary health."],
+    [["piercing-major"], "Pierce Major also gains +1 attack, including when attacking Intangible."],
+    [["mending"], "Mend uses an action to restore 1 damage to a damaged friendly rune, including itself, a friendly rune in the backline, or friendly Intangible. It cannot target an opponent's rune or an undamaged rune, or restore lost temporary health."],
     [["powerful"], "Powerful damages the rune originally behind its target before that rune moves forward, even if Powerful or its target is destroyed in combat. A Cloak in the backline is immune to this extra damage."],
-    [["haunting"], "Haunting curses a surviving rune that destroys it through combat or an attribute, whether Haunting was attacking or defending. The -1 attack penalty remains through upgrades and is not cumulative."],
+    [["haunting"], "Haunt curses a surviving rune that destroys it through combat or an attribute, whether Haunt was attacking or defending. The -1 attack penalty remains through upgrades and is not cumulative."],
     [["fire", "magma"], "Fire and Magma target only enemy runes, including those in the backline. If Fire destroys both players' last runes, the round is a draw."],
     [["magma"], "Magma chooses its target before rolling a six-sided die and uses its action even on a failed roll. On 3+ it deals 2 damage."],
-    [["intangible", "haunting", "fortitude", "piercing-major", "uprising", "ambush", "berserk", "amplifying", "infusion"], "While defending, Intangible negates attacking attributes that directly affect it, but does not suppress attacker-side bonuses: Uprising, Berserk, Piercing Major, Ambush, Amplifying, and Infusion bonuses still apply. The attacker's Haunting and Fortitude penalties also still apply. Intangible is immune to Haunting's curse while defending; if it attacks and destroys Haunting, it is cursed."],
-    [["intangible", "fire", "magma", "mending"], "Intangible cannot be selected by enemy attributes that cannot affect it, including Fire and Magma. Mending may heal friendly Intangible."],
+    [["intangible", "haunting", "fortitude", "piercing-major", "uprising", "ambush", "berserk", "amplifying", "infusion"], "While defending, Intangible negates attacking attributes that directly affect it, but does not suppress attacker-side bonuses: Uprise, Berserk, Pierce Major, Ambush, Amplify, and Infusion bonuses still apply. The attacker's Haunt and Fortitude penalties also still apply. Intangible is immune to Haunt's curse while defending; if it attacks and destroys Haunt, it is cursed."],
+    [["intangible", "fire", "magma", "mending"], "Intangible cannot be selected by enemy attributes that cannot affect it, including Fire and Magma. Mend may heal friendly Intangible."],
     [["intangible", "powerful"], "Powerful still damages the rune behind a defending Intangible. An Intangible behind the target is immune to that extra damage."],
-    [["acid", "intangible"], "Acid uses an action to deal 1 damage to three different enemy runes, including backline runes, then destroys its source. It targets all eligible enemies if fewer than three are available. Intangible cannot be selected."],
+    [["acid", "intangible"], "Inferno uses an action to deal 1 damage to three different enemy runes, including backline runes, then destroys its source. It targets all eligible enemies if fewer than three are available. Intangible cannot be selected."],
     [["fire-ball", "intangible"], "Fire Ball uses an action to deal 2 damage to one enemy and 1 damage to up to three other enemies, including backline runes, then destroys its source. Intangible cannot be the main target and is immune to the automatic additional damage."],
-    [["deflecting", "deflecting-major", "piercing", "piercing-major", "powerful", "bolt", "fire", "magma", "acid", "fire-ball", "lightning", "soul", "splinter", "masterful"], "When directly attacked, Deflecting and Deflecting Major's owner chooses to deflect or take the normal attack, including retaliation. If deflecting, roll a six-sided die: on 1-3 they take the damage and deal no normal combat damage; on 4+ they negate it. Deflecting returns 1 damage on 6, while Deflecting Major returns 1 on 4+. Damaging attributes and extra hits still trigger deflection automatically. Piercing does not bypass deflection."],
-    [["deflecting", "deflecting-major", "magma", "powerful", "acid", "fire-ball", "splinter", "masterful"], "Deflecting rolls only if Magma's own roll succeeds. Each hit Deflecting rune rolls separately, and all selected effects resolve even if returned damage destroys their source. Returned damage cannot itself be deflected. Powerful still damages the rune behind a successfully deflecting defender."],
-    [["intangible", "deflecting", "deflecting-major"], "Intangible attacking Deflecting can have its attack negated and take returned damage; its combat immunity applies while defending."],
+    [["deflecting", "deflecting-major", "piercing", "piercing-major", "powerful", "bolt", "fire", "magma", "acid", "fire-ball", "lightning", "soul", "splinter", "masterful"], "When directly attacked, the owner of Deflect or Deflect Major chooses to deflect or take the normal attack, including retaliation. If deflecting, roll a six-sided die: on 1-3 they take the damage and deal no normal combat damage; on 4+ they negate it. Deflect returns 1 damage on 6, while Deflect Major returns 1 on 4+. Damaging attributes and extra hits still trigger deflection automatically. Pierce does not bypass deflection."],
+    [["deflecting", "deflecting-major", "magma", "powerful", "acid", "fire-ball", "splinter", "masterful"], "Deflect rolls only if Magma's own roll succeeds. Each hit Deflect rune rolls separately, and all selected effects resolve even if returned damage destroys their source. Returned damage cannot itself be deflected. Powerful still damages the rune behind a successfully deflecting defender."],
+    [["intangible", "deflecting", "deflecting-major"], "Intangible attacking Deflect can have its attack negated and take returned damage; its combat immunity applies while defending."],
     [["lightning", "hardened"], "Lightning deals normal combat and retaliation damage. When it attacks, it disables the defending rune; when it is attacked, it disables the attacking rune. The disable lasts through the end of the target's next full turn, even if Lightning is destroyed or the target was already taking its turn. Hardened reduces damage normally but does not prevent the disable."],
-    [["lightning", "intangible", "deflecting", "deflecting-major"], "A successful Deflecting roll against Lightning's attack prevents the attack damage and disable; a failed roll leaves both. Intangible is immune to Lightning's disable in either role. When defending Intangible is attacked by Lightning, it ignores the disable and takes normal combat damage."],
+    [["lightning", "intangible", "deflecting", "deflecting-major"], "A successful Deflect roll against Lightning's attack prevents the attack damage and disable; a failed roll leaves both. Intangible is immune to Lightning's disable in either role. When defending Intangible is attacked by Lightning, it ignores the disable and takes normal combat damage."],
     [["soul", "intangible", "deflecting", "deflecting-major"], "Soul chooses an enemy target, including in the backline, before rolling a six-sided die. Intangible cannot be selected. On 3+ Soul gains 1 hit point even if damage is negated. Soul heals existing damage first, then gains unlimited temporary health above its normal maximum. Lost temporary health cannot be restored."],
     [["soul", "deflecting", "deflecting-major"], "Soul gains its hit point before taking any returned deflection damage."],
-    [["necrotic", "haunting"], "Each surviving, enabled Necrotic rolls separately for every other friendly rune destroyed, including destruction by its own attribute or an upgrade. It does not roll for itself or for an ally destroyed simultaneously with it. On 3+ it creates a Haunting in its owner's hand, even beyond the deck construction limit."],
+    [["necrotic", "haunting"], "Each surviving, enabled Necrotic rolls separately for every other friendly rune destroyed, including destruction by its own attribute or an upgrade. It does not roll for itself or for an ally destroyed simultaneously with it. On 3+ it creates a Haunt in its owner's hand, even beyond the deck construction limit."],
     [["spectral", "intangible"], "Spectral uses its action from the frontline to disable an enemy, including one in the backline, until the start of Spectral's owner's next turn. Its effect also ends if Spectral is destroyed, upgraded, or moved to the backline. Intangible cannot be disabled."],
     [["spectral", "necrotic"], "A disabled rune cannot move, swap, upgrade, or act. Its defensive effects still work, including health and attack modifiers while defending, but other passive effects such as Necrotic's are suppressed."],
     [["spectral"], "Multiple Spectrals can disable the same rune; each effect must end for the target to be enabled. A disabled Spectral's effect is suppressed and automatically resumes when it is enabled again, provided the effect has not otherwise ended. If two Spectrals would disable each other, the later effect takes precedence."],
-    [["bolt", "intangible", "deflecting", "deflecting-major", "hardened", "soulbind"], "Bolt and Double Bolt work identically: use an action from either row to trade any number of current hit points, including the last, for equal damage distributed among enemy runes, including the backline. Damage assigned to each rune is one hit, so Hardened reduces it once and Deflecting rolls once per targeted rune. Intangible cannot be selected; the hit-point cost is paid even if damage is negated. If Bolt is linked to Soulbind, its cost may use their combined current HP: Soulbind pays first, and Bolt pays any remainder."],
-    [["haunting", "spectral"], "Disabled Haunting still curses a surviving rune that destroys it, including through a damage attribute."],
-    [["amplifying", "intangible"], "Amplifying uses its action from either row to give another friendly rune +1 attack until the start of its owner's next turn. Bonuses stack, apply when defending, remain through the target's upgrade, and apply even against defending Intangible."],
-    [["amplifying", "spectral", "lightning"], "An Amplifying bonus ends if its source is destroyed or upgraded. The bonus is suppressed while the source is disabled, and returns if the source recovers before the bonus expires. Moving the source does not end it."],
+    [["bolt", "intangible", "deflecting", "deflecting-major", "hardened", "soulbind"], "Bolt and Double Bolt work identically: use an action from either row to trade any number of current hit points, including the last, for equal damage distributed among enemy runes, including the backline. Damage assigned to each rune is one hit, so Hardened reduces it once and Deflect rolls once per targeted rune. Intangible cannot be selected; the hit-point cost is paid even if damage is negated. If Bolt is linked to Soulbind, its cost may use their combined current HP: Soulbind pays first, and Bolt pays any remainder."],
+    [["haunting", "spectral"], "Disabled Haunt still curses a surviving rune that destroys it, including through a damage attribute."],
+    [["amplifying", "intangible"], "Amplify uses its action from either row to give another friendly rune +1 attack until the start of its owner's next turn. Bonuses stack, apply when defending, remain through the target's upgrade, and apply even against defending Intangible."],
+    [["amplifying", "spectral", "lightning"], "An Amplify bonus ends if its source is destroyed or upgraded. The bonus is suppressed while the source is disabled, and returns if the source recovers before the bonus expires. Moving the source does not end it."],
     [["soulbind"], "Soulbind uses an action from either row to link to another friendly rune in either row until the start of its owner's next turn. The link follows the target through movement and upgrades. A rune can have only one Soulbind protector; the newest link replaces the old one. Soulbind cannot target another Soulbind. Its link is suppressed while it is disabled or stunned, and ends if Soulbind is destroyed or upgraded."],
-    [["soulbind", "hardened", "deflecting", "deflecting-major", "intangible"], "The linked rune's normal damage reductions and Deflecting resolve first. Any HP loss that remains, including HP costs paid by abilities, is redirected to Soulbind and uses its temporary HP before HP. Soulbind's own defenses do not apply again. Damage beyond Soulbind's remaining HP does not spill over, except for a linked Bolt's or Masterful's HP cost: Soulbind pays first, and the linked rune pays any remainder. Once Soulbind is destroyed, later hits affect the linked rune normally."],
+    [["soulbind", "hardened", "deflecting", "deflecting-major", "intangible"], "The linked rune's damage reductions and Deflect resolve first. For each hit, up to 2 remaining damage is redirected to Soulbind, using its temporary HP before HP; any damage beyond those 2 is applied to the linked rune. Soulbind's own defenses do not apply again. This limit does not affect HP costs, which keep their existing rules, including Bolt and Masterful costs being paid by Soulbind first and the linked rune covering any remainder. Once Soulbind is destroyed, later hits affect the linked rune normally."],
     [["focus", "soulbind"], "Focus can copy Soulbind and use its link normally. The link ends at the start of Focus's next turn even if it chooses Soulbind again."],
-    [["splinter", "intangible", "deflecting", "deflecting-major", "cloak"], "When Splinter deals damage in combat, attacking or defending, it deals 1 extra damage to up to three other enemy runes, including backline runes. It still does so if destroyed in that combat. Intangible and backline Cloak are immune to the extra damage, and each Deflecting rune rolls separately."],
-    [["masterful", "intangible", "deflecting", "deflecting-major"], "Masterful can use its action in the frontline to trade 1-4 of its current hit points, including its last, for equal damage distributed among enemy runes, including the backline. If linked to Soulbind, it can also use their combined current HP, with Soulbind paying first. Intangible cannot be selected. Targets do not retaliate, and it may instead choose a normal attack. Damage resolves before the source is destroyed; Deflecting rolls separately for each point assigned. The cost is paid even if damage is negated."],
+    [["splinter", "intangible", "deflecting", "deflecting-major", "cloak"], "When Splinter deals damage in combat, attacking or defending, it deals 1 extra damage to up to three other enemy runes, including backline runes. It still does so if destroyed in that combat. Intangible and backline Cloak are immune to the extra damage, and each Deflect rune rolls separately."],
+    [["masterful", "intangible", "deflecting", "deflecting-major"], "Masterful can use its action in the frontline to trade 1-4 of its current hit points, including its last, for equal damage distributed among enemy runes, including the backline. If linked to Soulbind, it can also use their combined current HP, with Soulbind paying first. Intangible cannot be selected. Targets do not retaliate, and it may instead choose a normal attack. Damage resolves before the source is destroyed; Deflect rolls separately for each point assigned. The cost is paid even if damage is negated."],
     [["masterful", "hardened"], "Masterful resolves each assigned damage point as a separate hit, so Hardened reduces each of those hits by 1."],
     [["focus"], "At the very start of each owner's turn, each enabled, non-stunned Focus chooses another friendly rune's attribute or none without using its action. The source may be in either row, disabled, or stunned, but cannot be another Focus. A newly upgraded Focus waits until its next turn."],
     [["focus"], "The copied attribute lasts until the next choice even if the source moves, upgrades, or is destroyed. Focus keeps its own name, rank, and colours and follows the copied attribute's normal restrictions and costs."],
     [["focus", "spectral", "lightning"], "Focus chooses no attribute automatically if it is disabled at the start of the turn. If changing or losing a copied health bonus reduces it to zero hit points, it is destroyed immediately; rechoosing the same health bonus can preserve it."],
-    [["focus", "spectral", "amplifying"], "Copied Spectral and Amplifying effects expire at the start of their owner's next turn even if Focus chooses the same attribute again."],
+    [["focus", "spectral", "amplifying"], "Copied Spectral and Amplify effects expire at the start of their owner's next turn even if Focus chooses the same attribute again."],
     [["growth"], "At the beginning of its owner's turn, Growth heals 1 damage if damaged; otherwise it gains 1 temporary hit point. Temporary hit points have no maximum, are lost before normal hit points, and are removed when Growth is upgraded."],
-    [["leech"], "Leech restores 1 damage once per positive combat hit it deals, whether attacking or retaliating, regardless of how many damage points the hit causes. Damage absorbed by temporary HP counts, but a hit reduced to zero does not. Leech must survive the full combat exchange to heal; it cannot regain lost temporary HP. Focus copying Leech follows the same rules."],
+    [["leech"], "Leech uses an action from either row to steal 1 HP from another friendly rune in either row, including its last HP. The target loses temporary HP first and may be destroyed. Leech restores 1 damage if wounded; otherwise it gains 1 temporary HP, even above its normal maximum. Temporary HP is lost before normal HP and cannot be restored once lost. Upgrading Leech removes its temporary HP. Focus copying Leech follows the same rules."],
     [["martyr"], "Martyr uses its action from either row to destroy itself and refresh the action of another friendly rune that has already used an action this turn. Upgrading counts as using an action, but playing a rune does not. The refreshed action may be an attack, attribute, or upgrade; movement remains separate. Each Martyr can refresh an ally once, and multiple Martyrs may refresh the same ally again after it uses the refreshed action. The ally's normal restrictions still apply, including Frenzy's limit of two attacks per turn. Focus copying Martyr sacrifices Focus itself."],
     [["command"], "Command uses its action from either row to refresh another friendly rune's action after it has already used an action this turn. Upgrading counts as using an action, but playing a rune does not. The target may take one additional attack, attribute, or upgrade; movement remains separate. Command does not sacrifice itself. Each Command can refresh an ally once, and another Command may refresh that ally after it uses the granted action. Command can let Frenzy exceed its usual two-attack limit by one attack for each Command-granted action. Focus copying Command follows the same rules."],
     [["recall"], "Recall uses an action from either row to return another friendly rune from either row to its owner's hand. It returns every card in the rune's upgrade stack; Recall cannot target itself. If a frontline rune is returned, a friendly rune behind it immediately moves forward. Recalling a rune is not destruction, so it does not trigger destruction effects. Focus copying Recall follows the same rules."],
     [["transpose"], "Transpose uses its action from the frontline only. Its controller chooses two eligible opposing runes and swaps their positions. The swap is allowed only if both resulting positions are legal; a backline rune needs its corresponding frontline occupied unless it is Phantom. Intangible and a backline Cloak cannot be selected. Transpose ignores Snare and does not consume either target's normal movement. Focus copying Transpose follows the same rules."],
-    [["execution"], "Execution uses its normal attack action, which can only be made from the frontline. If the target's current HP is below its current maximum HP and it is not defending Intangible, destroy it immediately without normal combat damage or retaliation; Execution takes 1 damage when this succeeds. Losing temporary HP alone does not qualify because it also lowers current maximum HP. Deflecting rolls as usual: a successful roll prevents Execution and its 1 damage cost, while a failed roll leaves the target to be destroyed and Execution takes 1 damage. Normal destruction effects still resolve. Focus copying Execution follows the same rules."],
+    [["execution"], "Execution uses its normal attack action, which can only be made from the frontline. If the target's current HP is below its current maximum HP and it is not defending Intangible, destroy it immediately without normal combat damage or retaliation; Execution takes 1 damage when this succeeds. Losing temporary HP alone does not qualify because it also lowers current maximum HP. Deflect rolls as usual: a successful roll prevents Execution and its 1 damage cost, while a failed roll leaves the target to be destroyed and Execution takes 1 damage. Normal destruction effects still resolve. Focus copying Execution follows the same rules."],
     [["infusion", "intangible"], "Infusion uses its action from either row to give another friendly rune +2 attack until the start of its owner's next turn. It costs Infusion 1 HP, temporary HP first; it may spend its last HP and still resolve. Infusion bonuses stack and remain if Infusion leaves play or the target upgrades. The bonus applies while defending and even against defending Intangible. Focus copying Infusion follows the same rules."],
-    [["guardian"], "Each enabled Guardian reduces each instance of damage dealt to a friendly backline rune by 1. Guardians stack with each other and Hardened, and reduction cannot lower damage below zero. This applies to combat, attributes, secondary hits, and returned deflection damage, but not HP costs paid by the rune's owner. Piercing and Piercing Major ignore Guardian's damage reduction."],
+    [["guardian"], "Each enabled Guardian reduces each instance of damage dealt to a friendly backline rune by 1. Guardians stack with each other and Hardened, and reduction cannot lower damage below zero. This applies to combat, attributes, secondary hits, and returned deflection damage, but not HP costs paid by the rune's owner. Pierce and Pierce Major ignore Guardian's damage reduction."],
     [["ambush"], "Ambush always deals its normal attack damage. It adds 1 damage only when attacking a rune that has not used an action this turn, including a rune just played. A rune that used an action during its owner's turn remains marked as acted during the opponent's following turn; the state resets when its owner starts their next turn. Moving alone does not count as acting. This bonus applies when attacking Intangible."],
     [["berserk"], "Berserk has no HP bonus and gains +1 attack for each damage marker currently on it. Healing removes a damage marker and its attack bonus; damage absorbed by temporary HP does not count. Focus copying Berserk gains the attack bonus but no HP bonus."],
     [["frenzy"], "Frenzy can attack twice per turn by default. Its first attack uses its action, then one second attack is allowed without granting another upgrade or attribute action. Command can grant further attacks beyond this limit, one per Command-granted action. Upgrading or using an action instead of attacking prevents its attacks that turn; movement remains separate. The attack count resets at the start of its owner's turn."],
@@ -2048,7 +2080,7 @@
     "attribute",
     "endTurn"
   ];
-  var SUPPORT = /* @__PURE__ */ new Set(["mending", "amplifying", "soulbind", "necrotic", "bolt", "soul", "magma"]);
+  var SUPPORT = /* @__PURE__ */ new Set(["mending", "amplifying", "soulbind", "necrotic", "bolt", "soul", "magma", "leech"]);
   var WEIGHT_LIMIT = 4;
   var LEARNING_RATE = 0.25;
   var clamp = (value2, limit = 1) => Math.max(-limit, Math.min(limit, value2));
@@ -2489,6 +2521,10 @@
       for (const slot of targets) counts.set(slot, (counts.get(slot) ?? 0) + 1);
       const targetText = [...counts].map(([slot, count]) => `${describeRune(game2, action.targetPlayer, slot, aiOpponent)}${count > 1 ? ` \xD7${count}` : ""}`).join(", ");
       const trade = attribute === "bolt" || attribute === "masterful" ? `, trading ${action.targetSlots.length} HP` : "";
+      if (attribute === "leech") {
+        const gain = slots[action.slot].damage > 0 ? "restore 1 damage to itself" : "gain 1 temporary HP";
+        return `${source} used its attribute${ability} to steal 1 HP from ${targetText} and ${gain}.`;
+      }
       if (attribute === "martyr") {
         return `${source} used its attribute${ability} and sacrificed itself to refresh ${targetText}'s action.`;
       }
@@ -2529,16 +2565,13 @@
     for (const player of after.lastSplinterTriggers) {
       details.push(`${playerName(player, aiOpponent)}'s Splinter triggered.`);
     }
-    for (const heal of after.lastLeechHeals ?? []) {
-      details.push(`${playerName(heal.player, aiOpponent)}'s ${heal.card} (${slotName(heal.slot)}) restored 1 HP with Leech.`);
-    }
     for (const redirect of after.lastSoulbindRedirects ?? []) {
       details.push(`${describeRune(before, redirect.sourcePlayer, redirect.sourceSlot, aiOpponent)} redirected ${redirect.damage} HP loss from ${describeRune(before, redirect.targetPlayer, redirect.targetSlot, aiOpponent)} to itself.`);
     }
     if (action.type === "attribute" && (!after.lastRoll || after.lastRoll.success)) {
       const source = before.players[before.currentPlayer].slots[action.slot];
       const attribute = getRuneAttribute(source);
-      if (attribute !== "mending" && attribute !== "amplifying" && attribute !== "soulbind" && attribute !== "martyr" && attribute !== "recall" && attribute !== "infusion" && attribute !== "command") {
+      if (attribute !== "mending" && attribute !== "amplifying" && attribute !== "soulbind" && attribute !== "leech" && attribute !== "martyr" && attribute !== "recall" && attribute !== "infusion" && attribute !== "command") {
         const targets = /* @__PURE__ */ new Set([
           ...action.targetSlot === void 0 ? [] : [action.targetSlot],
           ...action.targetSlots ?? []
@@ -2606,7 +2639,7 @@
           details.push(`${label} is disabled.`);
         }
         if ((oldRune.amplification ?? 0) !== (newRune.amplification ?? 0)) {
-          details.push(`${label}: Amplifying bonus is now +${newRune.amplification ?? 0} attack.`);
+          details.push(`${label}: Amplify bonus is now +${newRune.amplification ?? 0} attack.`);
         }
         if ((oldRune.infusionAttackBonus ?? 0) !== (newRune.infusionAttackBonus ?? 0)) {
           const infusionBonus = newRune.infusionAttackBonus ?? 0;
@@ -2618,7 +2651,7 @@
       }
     }
     for (const roll of after.lastNecroticRolls) {
-      details.push(`${playerName(roll.player, aiOpponent)}'s Necrotic (${slotName(roll.slot)}) rolled ${roll.value} for ${roll.destroyed}: ${roll.success ? "Haunting added to hand" : "no Haunting added"}.`);
+      details.push(`${playerName(roll.player, aiOpponent)}'s Necrotic (${slotName(roll.slot)}) rolled ${roll.value} for ${roll.destroyed}: ${roll.success ? "Haunt added to hand" : "no Haunt added"}.`);
     }
     for (const roll of after.lastPhoenixRolls) {
       details.push(`${playerName(roll.player, aiOpponent)}'s ${roll.card} (${slotName(roll.slot)}) rolled ${roll.value}: ${roll.success ? "returned to hand" : "destroyed"}.`);
@@ -2789,7 +2822,7 @@
         phase: "after-destruction",
         title: `${playerName2(roll.player, aiOpponent)} \xB7 Necrotic \xB7 ${roll.slot < 4 ? "frontline" : "backline"} ${roll.slot % 4 + 1}`,
         die: roll.value,
-        text: `${roll.destroyed}: ${roll.success ? "Haunting added to hand" : "no Haunting added"}`
+        text: `${roll.destroyed}: ${roll.success ? "Haunt added to hand" : "no Haunt added"}`
       });
     }
     for (const roll of after.lastPhoenixRolls) {
@@ -4173,7 +4206,7 @@
     const focusId = focusRune?.stack[0].id;
     const focusChoice = focusRune && action.sourceSlot !== null ? game.players[game.currentPlayer].slots[action.sourceSlot].stack.at(-1).name : null;
     const incomingFocusIds = action.type === "endTurn" ? game.players[1 - game.currentPlayer].slots.filter((rune) => rune?.stack.at(-1).attribute === "focus").map((rune) => rune.stack[0].id) : [];
-    const immuneTarget = action.type === "attribute" && attribute !== "mending" && attribute !== "amplifying" && attribute !== "soulbind" && attribute !== "infusion" && attribute !== "command" && [...action.targetSlots ?? [], ...action.targetSlot === void 0 ? [] : [action.targetSlot]].some((slot) => getRuneAttribute(game.players[action.targetPlayer].slots[slot]) === "intangible");
+    const immuneTarget = action.type === "attribute" && attribute !== "mending" && attribute !== "amplifying" && attribute !== "soulbind" && attribute !== "infusion" && attribute !== "command" && attribute !== "leech" && [...action.targetSlots ?? [], ...action.targetSlot === void 0 ? [] : [action.targetSlot]].some((slot) => getRuneAttribute(game.players[action.targetPlayer].slots[slot]) === "intangible");
     const actualRolls = aiAttempt?.actualRolls ?? [];
     game = aiLog ? applyLoggedAction(game, action, actualRolls) : applyAction(game, action);
     playActionSoundEffects(previous, game, action, attribute);
@@ -4222,14 +4255,20 @@
       message = `Focus chose ${focusChoice ?? "no attribute"}.${survives ? "" : " The loss of health destroyed it."}`;
     } else if (action.type === "attribute") {
       if (attribute === "mending") {
-        message = "Mending restored 1 hit point.";
+        message = "Mend restored 1 hit point.";
+      } else if (attribute === "leech") {
+        const target = previous.players[action.targetPlayer].slots[action.targetSlot];
+        const targetAfter = game.players[action.targetPlayer].slots[action.targetSlot];
+        const targetDestroyed = !targetAfter || targetAfter.stack[0].id !== target.stack[0].id;
+        const gain = previous.players[game.currentPlayer].slots[action.slot].damage > 0 ? "restored 1 damage" : "gained 1 temporary HP";
+        message = `Leech stole 1 HP from ${target.stack.at(-1).name}${targetDestroyed ? ", destroying it" : ""}, and ${gain}.`;
       } else if (attribute === "transpose") {
         const [firstSlot, secondSlot] = action.targetSlots;
         const first = previous.players[action.targetPlayer].slots[firstSlot];
         const second = previous.players[action.targetPlayer].slots[secondSlot];
         message = `${sourceName} swapped ${first.stack.at(-1).name} (${describeSlot(firstSlot)}) and ${second.stack.at(-1).name} (${describeSlot(secondSlot)}) using Transpose.`;
       } else if (attribute === "amplifying") {
-        message = "Amplifying gave the friendly rune +1 attack until the effect ends.";
+        message = "Amplify gave the friendly rune +1 attack until the effect ends.";
       } else if (attribute === "soulbind") {
         const target = previous.players[action.targetPlayer].slots[action.targetSlot];
         message = `${sourceName} linked to ${target.stack.at(-1).name}; it takes HP loss for that rune until its next turn.`;
@@ -4255,7 +4294,7 @@
       } else if (attribute === "fire") {
         message = immuneTarget ? `Intangible is immune to the damage. ${sourceName} was destroyed.` : deflected ? `Fire's damage was negated. ${sourceName} was destroyed.` : `Fire dealt 2 damage and ${sourceName} was destroyed.`;
       } else if (attribute === "acid") {
-        message = deflected ? `Acid resolved and ${sourceName} was destroyed.${immuneTarget ? " Intangible is immune." : ""}` : immuneTarget ? `Acid dealt 1 damage to each target except Intangible, then ${sourceName} was destroyed.` : `Acid dealt 1 damage to each target, then ${sourceName} was destroyed.`;
+        message = deflected ? `Inferno resolved and ${sourceName} was destroyed.${immuneTarget ? " Intangible is immune." : ""}` : immuneTarget ? `Inferno dealt 1 damage to each target except Intangible, then ${sourceName} was destroyed.` : `Inferno dealt 1 damage to each target, then ${sourceName} was destroyed.`;
       } else if (attribute === "fire-ball") {
         message = immuneTarget || deflected ? `Fire Ball resolved and ${sourceName} was destroyed.${immuneTarget ? " Intangible is immune to its damage." : ""}` : `Fire Ball dealt 2 damage to its main target and 1 to each other enemy, then ${sourceName} was destroyed.`;
       } else if (attribute === "magma") {
@@ -4288,16 +4327,13 @@
       }).join(" ");
     }
     if (game.lastNecroticRolls.length) {
-      message += " " + game.lastNecroticRolls.map((roll) => `Player ${roll.player + 1}'s Necrotic (${describeSlot(roll.slot)}) rolled ${roll.value} for ${roll.destroyed}: ${roll.success ? "Haunting added to hand" : "no Haunting added"}.`).join(" ");
+      message += " " + game.lastNecroticRolls.map((roll) => `Player ${roll.player + 1}'s Necrotic (${describeSlot(roll.slot)}) rolled ${roll.value} for ${roll.destroyed}: ${roll.success ? "Haunt added to hand" : "no Haunt added"}.`).join(" ");
     }
     if (game.lastPhoenixRolls.length) {
       message += " " + game.lastPhoenixRolls.map((roll) => `Player ${roll.player + 1}'s ${roll.card} (${describeSlot(roll.slot)}) rolled ${roll.value}: ${roll.success ? "returned to hand" : "destroyed"}.`).join(" ");
     }
     if (game.lastSplinterTriggers.length) {
       message += " " + game.lastSplinterTriggers.map((player) => `Player ${player + 1}'s Splinter triggered.`).join(" ");
-    }
-    if (game.lastLeechHeals.length) {
-      message += " " + game.lastLeechHeals.map((heal) => `Player ${heal.player + 1}'s ${heal.card} (${describeSlot(heal.slot)}) restored 1 HP with Leech.`).join(" ");
     }
     const result = game;
     const resultMessage = message;
@@ -4406,7 +4442,7 @@
             perform(action);
           } else {
             const count = acidOptions[0].targetSlots.length;
-            message = `Choose ${count} different enemy rune${count === 1 ? "" : "s"} for Acid (${selection.targetSlots.length}/${count}). Select again to undo.`;
+            message = `Choose ${count} different enemy rune${count === 1 ? "" : "s"} for Inferno (${selection.targetSlots.length}/${count}). Select again to undo.`;
             render();
           }
           return;
@@ -4619,7 +4655,7 @@
       const attributePreview = legal && selection?.mode === "attribute" ? getAttributeDamagePreview(game, selection.slot, playerIndex, slot, selection.targetSlots) : null;
       const damagePreview = attackPreview ?? attributePreview;
       const previewOutcomes = [
-        ...attackPreview?.lightningDisableTarget ? [`Lightning disables this rune${attackPreview.deflectable ? " unless Deflecting succeeds" : ""}.`] : [],
+        ...attackPreview?.lightningDisableTarget ? [`Lightning disables this rune${attackPreview.deflectable ? " unless Deflect succeeds" : ""}.`] : [],
         ...attackPreview?.lightningDisableAttacker ? ["Defending Lightning disables the attacker after combat."] : [],
         ...damagePreview?.soulbindDamageRedirected ? ["Soulbind takes any HP loss this rune would otherwise take."] : []
       ];
@@ -4720,7 +4756,7 @@
             attackPreview?.execution ? attackPreview.deflectable ? "EXEC*" : "EXEC" : `${amount} DMG`
           );
           if (attackPreview?.execution) {
-            preview.title = attackPreview.deflectable ? "Execution destroys this wounded target unless Deflecting succeeds; it takes 1 damage if successful." : "Execution destroys this wounded target and takes 1 damage.";
+            preview.title = attackPreview.deflectable ? "Execution destroys this wounded target unless Deflect succeeds; it takes 1 damage if successful." : "Execution destroys this wounded target and takes 1 damage.";
           }
           statusEffects.append(preview);
         }
@@ -4922,7 +4958,7 @@
         details.append(node("p", "detail-stats", rune.focusCopy ? `Copied from ${rune.focusCopy.name}: ${rune.focusCopy.attributeText}` : "Focus has no copied attribute."));
       }
       if (rune.haunted) details.append(node("p", "detail-stats", "Haunted: -1 attack until destroyed."));
-      if (rune.amplification) details.append(node("p", "detail-stats", `Amplifying: +${rune.amplification} attack.`));
+      if (rune.amplification) details.append(node("p", "detail-stats", `Amplify: +${rune.amplification} attack.`));
       if (rune.infusionAttackBonus) details.append(node("p", "detail-stats", `Infusion: +${rune.infusionAttackBonus} attack until the start of its owner's next turn.`));
       if (rune.commandedActionAvailable) details.append(node("p", "detail-stats", "Command: one additional attack, attribute, or upgrade is available this turn."));
       if (rune.snared) details.append(node("p", "detail-stats", "Snared: cannot move or swap this turn, but can still act."));
@@ -5361,6 +5397,8 @@
     selection.mode = "attribute";
     if (attribute === "mending") {
       message = "Choose a glowing damaged friendly rune to restore 1 hit point.";
+    } else if (attribute === "leech") {
+      message = "Choose another friendly rune to steal 1 HP from; Leech restores damage or gains temporary HP if already at full HP.";
     } else if (attribute === "amplifying") {
       message = "Choose another glowing friendly rune to give it +1 attack.";
     } else if (attribute === "infusion") {
@@ -5382,7 +5420,7 @@
     } else if (attribute === "acid") {
       selection.targetSlots = [];
       const count = selectedActions().find((action) => action.type === "attribute").targetSlots.length;
-      message = `Choose ${count} different enemy rune${count === 1 ? "" : "s"} for Acid (0/${count}). ${rune.stack.at(-1).name} will be destroyed.`;
+      message = `Choose ${count} different enemy rune${count === 1 ? "" : "s"} for Inferno (0/${count}). ${rune.stack.at(-1).name} will be destroyed.`;
     } else if (attribute === "transpose") {
       selection.targetSlots = [];
       message = "Choose two opposing runes to swap. Both positions must be legal; Transpose ignores Snare.";
@@ -5593,42 +5631,41 @@
     render();
     if (game.winner === null) highlightTurn();
   });
-  $("open-help").addEventListener("click", () => {
+  var returnToMenuAfterHelp = true;
+  function openHelpDialog(returnToMenu) {
+    returnToMenuAfterHelp = returnToMenu;
     $("new-rune-action-rule").textContent = ALLOW_SECOND_PLAYER_FIRST_TURN_UPGRADE ? "Newly played runes cannot act, except the player going second may upgrade them on their first turn." : "Newly played runes cannot act.";
     cancelAiTurn();
     pauseFeedback();
     pauseBoardAnimation();
     $("help-dialog").showModal();
-  });
-  $("help-close").addEventListener("click", () => {
+  }
+  function closeHelpDialog() {
     $("help-dialog").close();
-    showMenu();
-  });
+    if (returnToMenuAfterHelp) showMenu();
+    returnToMenuAfterHelp = true;
+  }
+  $("open-help").addEventListener("click", () => openHelpDialog(true));
+  $("header-help").addEventListener("click", () => openHelpDialog(false));
+  $("help-close").addEventListener("click", closeHelpDialog);
   $("help-dialog").addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      $("help-dialog").close();
+      closeHelpDialog();
     }
   });
-  $("menu-help").addEventListener("click", () => {
-    $("menu-dialog").close();
-    $("open-help").click();
-  });
-  $("menu-history").addEventListener("click", () => {
-    $("menu-dialog").close();
+  $("header-history").addEventListener("click", () => {
     $("history-dialog-content").append($("history-panel"));
     $("history-dialog").showModal();
   });
   $("history-close").addEventListener("click", () => {
     $("history-dialog").close();
     $("help-sidebar").append($("history-panel"));
-    showMenu();
   });
   $("history-dialog").addEventListener("cancel", (event) => {
     event.preventDefault();
     $("history-dialog").close();
     $("help-sidebar").append($("history-panel"));
-    showMenu();
   });
   $("rune-info-close").addEventListener("click", () => $("rune-info-dialog").close());
   $("rune-info-dialog").addEventListener("keydown", (event) => {
@@ -5779,7 +5816,7 @@
     const deltaX = event.clientX - menuCarouselSwipe.x;
     const deltaY = event.clientY - menuCarouselSwipe.y;
     menuCarouselSwipe = null;
-    if (Math.abs(deltaX) < 40 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    if (deltaY > -40 || -deltaY <= Math.abs(deltaX)) return;
     changeMenuRune();
   });
   menuRuneCarousel.addEventListener("pointercancel", () => {
@@ -5933,13 +5970,12 @@
     openDeckEditor("menu");
   });
   $("menu-learning").addEventListener("click", () => {
-    $("menu-dialog").close();
     showLearningSettings();
   });
   $("learning-close").addEventListener("click", () => {
     if (learningBusy) return;
     $("learning-dialog").close();
-    showMenu();
+    $("menu-learning").focus();
   });
   $("learning-dialog").addEventListener("cancel", (event) => {
     event.preventDefault();
