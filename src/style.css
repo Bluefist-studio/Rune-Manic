@@ -24,7 +24,8 @@ button:disabled { opacity: .38; cursor: not-allowed; }
   flex-direction: column;
   height: 100vh;
   min-height: 700px;
-  background: radial-gradient(ellipse at 38% 30%, #223238 0, #101b20 37%, #090f14 80%);
+  --battlefield-gradient-center: 50% 50%;
+  background: radial-gradient(ellipse at var(--battlefield-gradient-center), #223238 0, #101b20 37%, #090f14 80%);
 }
 #game > * { position: relative; z-index: 2; }
 #game > .game-particles { position: absolute; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
@@ -283,6 +284,7 @@ h2 { font-size: 18px; color: #f4e9d3; }
 .stunned { color: #f4dc8c; }
 .availability { display: contents; }
 .availability span { max-width: 100%; padding: 1px 3px; background: #10191df2; border: 1px solid #55635b; border-radius: 3px; font-size: 9px; font-weight: 700; line-height: 1; overflow-wrap: anywhere; }
+.availability-status { flex: 0 0 100%; white-space: nowrap; }
 .availability-ready { color: #bde8be; }
 .availability-used { color: #f0d7a2; }
 @media (max-width: 1000px) {
@@ -307,10 +309,11 @@ h2 { font-size: 18px; color: #f4e9d3; }
   0%, 100% { filter: brightness(1) drop-shadow(0 0 0 transparent); }
   15%, 45%, 75% { filter: brightness(1.9) drop-shadow(0 0 9px #f4cf79); }
 }
-.hand-panel { grid-column: 2; grid-row: 2; justify-self: center; width: min(1200px, 100%); min-width: 0; padding: 8px 10px 0; border: 1px solid #47544a; border-radius: 6px; background: #101a1ee8; }
+.hand-area { grid-column: 2; grid-row: 2; justify-self: center; display: grid; width: min(1200px, 100%); min-width: 0; gap: 6px; }
+.hand-panel { min-width: 0; padding: 8px 10px 0; border: 1px solid #47544a; border-radius: 6px; background: #101a1ee8; }
 .hand-heading { display: flex; align-items: end; justify-content: space-between; gap: 15px; width: 100%; margin-bottom: 4px; }
-.hand-heading h2 { margin-top: 5px; }
-.hand-heading h2 span { color: #a4ae9e; font-family: "Segoe UI", sans-serif; font-size: 13px; }
+.hand-heading h2 { margin-top: 5px; overflow-wrap: anywhere; }
+.hand-heading h2 .hand-count { color: #a4ae9e; font-family: "Segoe UI", sans-serif; font-size: 13px; }
 #hand-order { white-space: nowrap; padding: 6px 9px; }
 .hand { --hand-card-height: clamp(90px, 14vh, 130px); display: flex; flex: none; gap: 9px; height: calc(var(--hand-card-height) + 28px); overflow-x: auto; overflow-y: hidden; padding: 5px 5px 7px; }
 .hand-stack { display: flex; flex: none; isolation: isolate; }
@@ -334,7 +337,7 @@ button.hand-card { cursor: grab; }
 button.hand-card:active { cursor: grabbing; }
 .hand-card-under { pointer-events: none; }
 .hand-card .card-visual { flex: none; width: 100%; height: calc(100% - 20px); }
-.hand-card-name { position: absolute; bottom: 3px; left: 0; width: 100%; overflow: hidden; color: #c3cabe; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.hand-card-name { position: absolute; bottom: 3px; left: 0; width: 100%; overflow: hidden; color: #c3cabe; font-size: 10px; text-overflow: clip; white-space: nowrap; }
 .sidebar { grid-column: 3; grid-row: 1 / -1; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
 .command-panel { position: relative; flex: none; }
 .help-button { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; }
@@ -386,7 +389,7 @@ button.hand-card:active { cursor: grabbing; }
 .action-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 12px 0; }
 .action-buttons #attribute { grid-column: span 2; }
 .action-buttons #cancel { grid-column: span 2; }
-.game-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+.game-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .trade-undo { width: 100%; margin-bottom: 12px; }
 .target-count { border-color: #e8c278; }
 .target-damage { color: #ffd1c5; border-color: #e87968; }
@@ -400,6 +403,7 @@ button.hand-card:active { cursor: grabbing; }
 .more-info { margin-top: 12px; }
 .help-content p + p { margin-top: 12px; }
 .handoff { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #080d11; }
+#handoff.ai-handoff { background: rgba(8, 13, 17, .68); }
 .handoff-card { width: min(390px, 85vw); padding: 35px; border: 1px solid #887751; border-radius: 8px; background: #15221f; text-align: center; }
 #handoff .handoff-card { animation: feedback-appear .4s ease-out; }
 .handoff-card h2 { margin: 16px 0; font-size: 26px; }
@@ -413,8 +417,8 @@ button.hand-card:active { cursor: grabbing; }
 #focus-concede { margin-top: 16px; }
 #victory-dialog { width: min(390px, 85vw); max-width: none; padding: 0; border: 1px solid #887751; border-radius: 8px; color: #e8e4d8; background: #15221f; }
 #victory-dialog::backdrop { background: #050a0ddc; }
-#trade-dialog, #concede-dialog, #confirm-draw-dialog, #new-game-confirm-dialog, #ai-draw-response-dialog, #audio-defaults-confirm-dialog, #deflection-choice-dialog { width: min(390px, 85vw); max-width: none; padding: 0; border: 1px solid #887751; border-radius: 8px; color: #e8e4d8; background: #15221f; }
-#trade-dialog::backdrop, #concede-dialog::backdrop, #confirm-draw-dialog::backdrop, #new-game-confirm-dialog::backdrop, #ai-draw-response-dialog::backdrop, #audio-defaults-confirm-dialog::backdrop { background: #050a0ddc; }
+#trade-dialog, #concede-dialog, #confirm-draw-dialog, #confirm-end-turn-dialog, #new-game-confirm-dialog, #ai-draw-response-dialog, #audio-defaults-confirm-dialog, #app-confirm-dialog, #deflection-choice-dialog { width: min(390px, 85vw); max-width: none; padding: 0; border: 1px solid #887751; border-radius: 8px; color: #e8e4d8; background: #15221f; }
+#trade-dialog::backdrop, #concede-dialog::backdrop, #confirm-draw-dialog::backdrop, #confirm-end-turn-dialog::backdrop, #new-game-confirm-dialog::backdrop, #ai-draw-response-dialog::backdrop, #audio-defaults-confirm-dialog::backdrop, #app-confirm-dialog::backdrop { background: #050a0ddc; }
 #deflection-choice-dialog { position: fixed; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; }
 #deflection-choice-dialog::backdrop { background: #050a0d55; }
 .masterful-card { display: grid; gap: 16px; padding: 28px; text-align: center; }
@@ -466,19 +470,15 @@ button.hand-card:active { cursor: grabbing; }
 #menu-dialog::backdrop, #setup-dialog::backdrop, #learning-dialog::backdrop, #ambience-settings-dialog::backdrop { background: #050a0df2; }
 #setup-dialog::backdrop, #learning-dialog::backdrop, #help-dialog::backdrop { background: #050a0d; }
 #menu-dialog { isolation: isolate; }
-@property --menu-fire-color {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #ffc16b;
-}
 .menu-particles {
+  --menu-fire-color: #80dfff;
   position: fixed;
   z-index: 0;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
-.menu-particles::before, #game::before {
+.menu-particles::before {
   position: absolute;
   z-index: 0;
   right: -28%;
@@ -486,13 +486,13 @@ button.hand-card:active { cursor: grabbing; }
   left: -28%;
   height: 24%;
   content: "";
-  background: radial-gradient(ellipse at 50% 100%, var(--menu-fire-color, #ffc16b) 0, transparent 72%);
+  background: radial-gradient(ellipse at 50% 100%, var(--menu-fire-color) 0, transparent 72%);
   filter: blur(24px);
   transform-origin: bottom;
   animation: magical-fire-glow 2.8s ease-in-out infinite alternate;
   pointer-events: none;
 }
-.menu-particles::after, #game::after {
+.menu-particles::after {
   position: absolute;
   z-index: 0;
   right: -20%;
@@ -500,7 +500,7 @@ button.hand-card:active { cursor: grabbing; }
   left: -20%;
   height: 16%;
   content: "";
-  background: radial-gradient(ellipse at 50% 100%, var(--menu-fire-color, #ffc16b) 0 8%, transparent 78%);
+  background: radial-gradient(ellipse at 50% 100%, var(--menu-fire-color) 0 8%, transparent 78%);
   filter: blur(18px);
   transform-origin: bottom;
   animation: magical-fire-flicker 1.7s ease-in-out infinite alternate;
@@ -549,12 +549,14 @@ button.hand-card:active { cursor: grabbing; }
   56% { opacity: .18; transform: translate3d(0, -52vh, 0) scale(1.25, 1.15); }
   100% { opacity: 0; transform: translate3d(var(--particle-drift), -105vh, 0) scale(1.9, 1.55); }
 }
-.menu-particles, #game { isolation: isolate; transition: --menu-fire-color 16s ease-in-out; }
+.menu-particles, #game { isolation: isolate; }
 #menu-dialog .menu-card { position: relative; z-index: 1; }
 #menu-dialog .menu-card > :not(.menu-rune-carousel) { position: relative; z-index: 1; }
 .menu-card { display: grid; gap: 16px; padding: 28px; }
 .setup-card { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-height: 0; overflow: hidden; }
 .setup-options { display: grid; align-content: start; min-height: 0; gap: 16px; overflow-y: auto; overscroll-behavior: contain; }
+.setup-footer { display: grid; gap: 6px; min-width: 0; }
+#learning-setup-status { font-size: 10px; line-height: 1.3; text-align: center; }
 .menu-card h2 { margin-top: 5px; font-size: 25px; }
 .menu-card p:not(.eyebrow) { color: #bac2b4; font-size: 13px; line-height: 1.5; }
 .menu-actions { display: grid; gap: 10px; }
@@ -570,7 +572,7 @@ button.hand-card:active { cursor: grabbing; }
 .mode-options { display: flex; flex-wrap: wrap; gap: 10px; }
 .mode-selected { border-color: #f0d7a2; color: #f4dfb0; background: #50452d; }
 .setup-difficulty { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #ead4a6; font-size: 12px; font-weight: 700; }
-.setup-difficulty select { flex: 0 0 min(220px, 55%); width: min(220px, 55%); }
+.setup-difficulty .setup-choice-button { flex: 0 0 min(220px, 55%); width: min(220px, 55%); }
 .setup-decks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .setup-decks > div { display: grid; grid-template-columns: minmax(0, 1fr) min(220px, 55%); align-items: center; gap: 8px; }
 .setup-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid #47544a; }
@@ -579,6 +581,7 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
 #setup-dialog select option:checked { color: #e8e4d8; background: #10191d; }
 .setup-deck-button { width: 100%; text-align: left; }
 .setup-deck-button::after { content: "▾"; float: right; color: #ead4a6; }
+.deck-players .setup-deck-button { flex: 1 1 220px; width: auto; min-width: 0; }
 .form-status:empty { display: none; }
 .menu-card .form-status { color: #f4bbad !important; }
 .settings-card .deck-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -592,7 +595,7 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
 .audio-defaults-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .audio-defaults-actions button { width: 100%; }
 
-#setup-deck-picker {
+#deck-picker, #setup-option-picker {
   position: fixed;
   inset: 50% auto auto 50%;
   width: min(440px, 92vw);
@@ -607,7 +610,7 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
   color: #e8e4d8;
   background: #101a1e;
 }
-#setup-deck-picker::backdrop { background: #050a0df2; }
+#deck-picker::backdrop, #setup-option-picker::backdrop { background: #050a0df2; }
 .deck-choice-card { display: flex; flex-direction: column; max-height: min(82vh, 640px); gap: 12px; padding: 18px; }
 .deck-choice-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; }
 .deck-choice-header h2 { font-size: 20px; }
@@ -672,6 +675,10 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
   .layout { --side-width: 200px; --layout-gap: 12px; --layout-padding: 16px; }
 }
 
+@media (min-width: 701px) {
+  .menu-rune-carousel { display: none; }
+}
+
 @media (max-width: 700px) and (orientation: portrait) {
   * { scrollbar-width: none; -ms-overflow-style: none; }
   *::-webkit-scrollbar { display: none; width: 0; height: 0; }
@@ -715,16 +722,18 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
   .slot-effects > span, .slot-meta > span, .availability span { padding: 1px; font-size: 7px; }
   .slot-meta > .health, .slot-meta > .haunted, .slot-meta > .stunned, .slot-meta > .target-count { font-size: 8px; }
   .health, .haunted, .stunned, .target-count { padding: 1px; font-size: 8px; }
-  .hand-panel {
+  .hand-area {
     grid-column: 1;
     grid-row: 3;
     width: 100%;
+  }
+  .hand-panel {
     padding: 5px 6px 0;
   }
   .hand-heading { align-items: end; gap: 6px; margin-bottom: 2px; }
   .hand-heading .eyebrow { font-size: 8px; }
   .hand-heading h2 { margin-top: 2px; font-size: 13px; }
-  .hand-heading h2 span { font-size: 9px; }
+  .hand-heading h2 .hand-count { font-size: 9px; }
   #hand-order { padding: 5px 7px; font-size: 10px; }
   .hand { --hand-card-height: clamp(72px, 14svh, 112px); gap: 5px; height: calc(var(--hand-card-height) + 14px); padding: 8px 3px 6px; }
   .hand-card { flex-basis: 86px; touch-action: pan-x; }
@@ -733,14 +742,7 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
   .hand-card-name {
     height: 22px;
     padding: 0 2px;
-    font-size: 10px;
     line-height: 1.1;
-    text-overflow: clip;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
   .slot.occupied[draggable="true"] { touch-action: none; }
   .help-button { display: none; }
@@ -753,8 +755,8 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
     gap: 6px;
     min-width: 0;
   }
-  #controls > :not(#end-turn):not(#next-round):not(.game-actions) { display: none; }
-  #controls .game-actions { display: contents; }
+  #controls > :not(#next-round) { display: none; }
+  .game-actions { gap: 4px; }
   #offer-draw { grid-column: 1; grid-row: 1; }
   #end-turn { grid-column: 2; grid-row: 1; }
   #concede { grid-column: 3; grid-row: 1; }
@@ -837,7 +839,7 @@ select, .deck-save input, #snapshot-name { min-width: 0; padding: 8px; color: #e
     gap: 5px;
   }
   .deck-players label { font-size: 10px; }
-  #deck-load { width: 100%; padding: 6px 4px; font-size: 10px; }
+  #deck-load-button { width: 100%; min-width: 0; padding: 6px 4px; font-size: 10px; }
   #deck-clear, #deck-generate { min-height: 34px; margin: 0; padding: 5px 6px; font-size: 9px; white-space: nowrap; }
   .deck-browse-details {
     max-height: 34vh;
