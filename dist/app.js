@@ -2830,7 +2830,6 @@
     red: { color: "#ff6a75", glow: "#ff6a75" },
     black: { color: "#000000", glow: "#000000" }
   };
-  var MENU_FIRE_GLOW_COLORS = Object.entries(RUNE_PARTICLE_COLORS).map(([name, palette]) => name === "black" ? "#aab5c8" : palette.color);
   var RUNE_EXCITEMENT_DURATION = 1e3;
   var RUNE_EXCITEMENT_FADE_DURATION = 1600;
   var RUNE_EXCITEMENT_FADE_STEP = 350;
@@ -2838,7 +2837,47 @@
   var runeParticleDirections = /* @__PURE__ */ new Map();
   var menuRuneCards = Object.values(cards);
   var $ = (id) => document.getElementById(id);
+  var MENU_FIRE_GLOW_STORAGE_KEY = "rune-manic-menu-fire-glow";
+  var DEFAULT_MENU_FIRE_GLOW = "#80dfff";
+  var menuFireGlowInput = $("menu-fire-glow-color");
+  var menuFireGlowValue = $("menu-fire-glow-value");
+  var visualSettingsStatus = $("visual-settings-status");
+  function readMenuFireGlow() {
+    try {
+      const savedColor = window.localStorage.getItem(MENU_FIRE_GLOW_STORAGE_KEY);
+      if (savedColor === null) return DEFAULT_MENU_FIRE_GLOW;
+      if (!/^#[0-9a-f]{6}$/i.test(savedColor)) {
+        throw new Error("Saved glow color must be a six-digit hex color.");
+      }
+      return savedColor.toLowerCase();
+    } catch (error) {
+      visualSettingsStatus.textContent = `Saved glow color could not be loaded: ${error.message}`;
+      console.error("Could not load saved glow color:", error);
+      return DEFAULT_MENU_FIRE_GLOW;
+    }
+  }
+  var menuFireGlow = readMenuFireGlow();
+  function applyMenuFireGlow(color) {
+    menuFireGlow = color;
+    menuFireGlowInput.value = color;
+    menuFireGlowValue.value = color.toUpperCase();
+    $("menu-particles").style.setProperty("--menu-fire-color", color);
+  }
+  function updateMenuFireGlow() {
+    applyMenuFireGlow(menuFireGlowInput.value);
+    try {
+      window.localStorage.setItem(MENU_FIRE_GLOW_STORAGE_KEY, menuFireGlow);
+      visualSettingsStatus.textContent = "";
+    } catch (error) {
+      visualSettingsStatus.textContent = `Glow color could not be saved: ${error.message}`;
+      console.error("Could not save glow color:", error);
+    }
+  }
+  applyMenuFireGlow(menuFireGlow);
+  menuFireGlowInput.addEventListener("input", updateMenuFireGlow);
+  menuFireGlowInput.addEventListener("change", updateMenuFireGlow);
   var playerDecks = [prebuiltDecks[0].deck.slice(), prebuiltDecks[0].deck.slice()];
+  var playerDeckNames = [prebuiltDecks[0].name, prebuiltDecks[0].name];
   var game = createGame(playerDecks);
   var startingPlayer = 0;
   var roundNumber = 1;
@@ -2849,8 +2888,6 @@
   var menuCarouselSwipe = null;
   var menuCarouselAnimating = false;
   var ambientParticlesInitialized = false;
-  var menuFireGlowColorIndex = -1;
-  var menuFireGlowTimer = null;
   var savedDecks = [];
   var storageIssue = "";
   var setupDecks = [];
@@ -2895,6 +2932,25 @@
   var boardAnimation = null;
   var victoryPending = false;
   var message = "Select a rank 1 rune from your hand to begin.";
+  var appConfirmationResolver = null;
+  function confirmWithAppModal(message2, title, actionLabel) {
+    const dialog = $("app-confirm-dialog");
+    if (appConfirmationResolver || dialog.open) throw new Error("An app confirmation is already open.");
+    $("app-confirm-title").textContent = title;
+    $("app-confirm-message").textContent = message2;
+    $("app-confirm-accept").textContent = actionLabel;
+    return new Promise((resolve) => {
+      dialog.showModal();
+      appConfirmationResolver = resolve;
+    });
+  }
+  function finishAppConfirmation(confirmed) {
+    const resolve = appConfirmationResolver;
+    if (!resolve) return;
+    appConfirmationResolver = null;
+    $("app-confirm-dialog").close();
+    resolve(confirmed);
+  }
   function startDragPreview(event, source) {
     clearDragPreview();
     const bounds = source.getBoundingClientRect();
@@ -3779,6 +3835,9 @@
       difficulty.add(new Option(`${selectedDifficulty.slice(9)} (unavailable)`, selectedDifficulty));
     }
     difficulty.value = selectedDifficulty || "basic";
+    $("ai-difficulty-button").textContent = difficulty.selectedOptions[0]?.textContent ?? "Basic";
+    $("starting-player-button").textContent = $("starting-player").selectedOptions[0]?.textContent ?? "";
+    $("rune-limit-button").textContent = $("rune-limit").selectedOptions[0]?.textContent ?? "";
     const randomSavedUnavailable = setupDecks.some((entry) => entry.choice === "random-saved") && !savedDecks.some((entry) => !entry.invalidReason);
     const usingLearning = againstAi && difficulty.value === "learning";
     const usingSnapshot = againstAi && (difficulty.value.startsWith("snapshot:") || difficulty.value.startsWith("builtin:"));
@@ -3792,7 +3851,8 @@
       try {
         learningAvailable();
         const { model } = loadLearningCheckpoint(window.localStorage);
-        $("learning-setup-status").textContent = `Experimental: ${model.games} completed learning games.`;
+        const completedGames = model.games;
+        $("learning-setup-status").textContent = `Experimental AI completed ${completedGames} learning ${completedGames === 1 ? "game" : "games"}.`;
       } catch (error) {
         learningUnavailable = true;
         $("learning-setup-status").textContent = `Learning AI unavailable: ${error.message}`;
@@ -3801,9 +3861,8 @@
     $("setup-start").disabled = randomSavedUnavailable || unavailableDeck || learningUnavailable || learningBusy || Boolean(learningMatch?.saving);
     $("setup-status").textContent = storageIssue + (randomSavedUnavailable ? " Random Saved requires at least one valid saved deck." : "") + (unavailableDeck ? " A selected saved deck is invalid or unavailable; choose a legal deck before starting." : "");
   }
-  function openSetupDeckPicker(player) {
-    const select = $(`setup-deck-${player}`);
-    const list = $("setup-deck-choice-list");
+  function openDeckPicker(select, title) {
+    const list = $("deck-choice-list");
     let selectedButton = null;
     const addOption = (parent, option) => {
       const button = node("button", "button secondary deck-choice-option", option.textContent);
@@ -3816,7 +3875,7 @@
       }
       button.addEventListener("click", () => {
         select.value = option.value;
-        $("setup-deck-picker").close();
+        $("deck-picker").close();
         select.dispatchEvent(new Event("change", { bubbles: true }));
       });
       parent.append(button);
@@ -3834,13 +3893,44 @@
         addOption(list, child);
       }
     }
-    $("setup-deck-picker-title").textContent = `Choose ${player === 1 && setupMode === "ai" ? "the AI's" : `Player ${player + 1}'s`} deck`;
-    $("setup-deck-picker").showModal();
+    $("deck-picker-title").textContent = title;
+    $("deck-picker").showModal();
+    selectedButton?.focus();
+  }
+  function openSetupDeckPicker(player) {
+    const select = $(`setup-deck-${player}`);
+    const owner = player === 1 && setupMode === "ai" ? "the AI's" : `Player ${player + 1}'s`;
+    openDeckPicker(select, `Choose ${owner} deck`);
+  }
+  function openSetupOptionPicker(selectId, buttonId, title) {
+    const select = $(selectId);
+    const list = $("setup-option-choice-list");
+    let selectedButton = null;
+    list.replaceChildren();
+    for (const option of select.options) {
+      const button = node("button", "button secondary deck-choice-option", option.textContent);
+      button.type = "button";
+      button.disabled = option.disabled;
+      button.setAttribute("aria-pressed", String(option.value === select.value));
+      if (option.value === select.value) {
+        button.classList.add("deck-choice-selected");
+        selectedButton = button;
+      }
+      button.addEventListener("click", () => {
+        select.value = option.value;
+        $("setup-option-picker").close();
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      list.append(button);
+    }
+    $("setup-option-picker-title").textContent = `Choose ${title}`;
+    $("setup-option-picker").showModal();
     selectedButton?.focus();
   }
   function updateDeckEditor() {
     const cardList = $("deck-cards");
     const scrollTop = cardList.scrollTop;
+    $("deck-load-button").textContent = $("deck-load").selectedOptions[0].textContent;
     const total = deckRank(draftDeck);
     $("deck-status").textContent = `${draftDeck.length} ${draftDeck.length === 1 ? "card" : "cards"}, ${total}/${DECK_RANK_LIMIT} ranks.${total === DECK_RANK_LIMIT ? " Remove cards to make room." : ""}`;
     const selectedRanks = new Set([...$("deck-rank-filters").querySelectorAll("input:checked")].map((input) => Number(input.value)));
@@ -3966,6 +4056,9 @@
         $("deck-load").value = "custom";
         updateDeckEditor();
       });
+      $("deck-load-button").addEventListener("click", () => {
+        openDeckPicker($("deck-load"), "Choose a starting deck");
+      });
       add.addEventListener("click", () => {
         if (deckRank(draftDeck) + card.rank > DECK_RANK_LIMIT) {
           throw new Error("A deck cannot exceed 24 total ranks.");
@@ -4084,7 +4177,7 @@
     const actualRolls = aiAttempt?.actualRolls ?? [];
     game = aiLog ? applyLoggedAction(game, action, actualRolls) : applyAction(game, action);
     playActionSoundEffects(previous, game, action, attribute);
-    if (game.winner !== null) setMusicMode("menu");
+    if (game.winner !== null) setMusicMode("victory");
     const frontlineDestination = action.type === "play" ? action.slot : action.type === "move" ? action.to : null;
     if (frontlineDestination !== null && frontlineDestination < 4 && !previous.players[previous.currentPlayer].slots[frontlineDestination]) {
       const player = previous.currentPlayer;
@@ -4116,7 +4209,7 @@
         message += action.type === "deflectAttack" ? deflected ? " Execution was stopped by the successful deflection." : " The deflection failed to stop Execution; the target was destroyed and Execution took 1 damage." : " Execution destroyed the wounded target and took 1 damage.";
       }
     } else if (action.type === "endTurn") {
-      handoff = gameMode === "local";
+      handoff = gameMode === "local" || gameMode === "ai" && game.winner === null && !isAiTurn();
       handoffAfterDraw = false;
       handoffPrompt = null;
       message = isAiTurn() ? "The AI is choosing its next action." : "Select a card or rune to see its available actions.";
@@ -4658,7 +4751,7 @@
         } else {
           const acted = node(
             "span",
-            rune.actionUsedThisTurn ? "availability-used" : "availability-ready",
+            `availability-status ${rune.actionUsedThisTurn ? "availability-used" : "availability-ready"}`,
             rune.actionUsedThisTurn ? "ACTED \u2713" : "NOT ACTED \u25CB"
           );
           acted.title = rune.actionUsedThisTurn ? "This rune has acted this turn; Ambush deals normal attack damage with no +1 bonus." : "This rune has not acted this turn; Ambush gets +1 damage when attacking it.";
@@ -4723,6 +4816,19 @@
       }
     }
   }
+  function fitHandCardName(button) {
+    const name = button.querySelector(".hand-card-name");
+    if (!name) return;
+    name.style.removeProperty("font-size");
+    let fontSize = parseFloat(getComputedStyle(name).fontSize);
+    while (name.scrollWidth > name.clientWidth && fontSize > 7) {
+      fontSize = Math.max(7, fontSize - 0.5);
+      name.style.fontSize = `${fontSize}px`;
+    }
+  }
+  var handCardResizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((entries) => {
+    for (const entry of entries) fitHandCardName(entry.target);
+  });
   function renderHand() {
     const hand = $("hand");
     const viewer = viewPlayer();
@@ -4731,6 +4837,7 @@
     hand.dataset.turn = String(game.turn);
     hand.replaceChildren();
     const player = game.players[viewer];
+    $("hand-deck-name").textContent = playerDeckNames[viewer];
     $("hand-count").textContent = `(${player.hand.length})`;
     for (const group of orderHand(player.hand, handOrder)) {
       const stack = node("div", "hand-stack");
@@ -4742,7 +4849,7 @@
       button.style.zIndex = group.length;
       button.setAttribute("aria-label", `${card.name}, rank ${card.rank}${group.length > 1 ? `, ${group.length} copies` : ""}`);
       if (selection?.kind === "hand" && selection.cardId === card.id) button.classList.add("selected");
-      button.append(artwork(card), node("span", "hand-card-name", `${card.name}${group.length > 1 ? ` \xD7${group.length}` : ""}`));
+      button.append(artwork(card), node("span", "hand-card-name", card.name));
       button.addEventListener("click", (event) => {
         chooseHand(card);
         if (event.detail > 1) openRuneDetails();
@@ -4770,6 +4877,8 @@
         stack.append(underneath);
       }
       hand.append(stack);
+      if (handCardResizeObserver) handCardResizeObserver.observe(button);
+      else fitHandCardName(button);
     }
     hand.scrollLeft = scrollLeft;
   }
@@ -4949,11 +5058,12 @@
     const selectedAttribute = selection?.kind === "rune" && selection.mode === "attribute" ? getRuneAttribute(game.players[current].slots[selection.slot]) : null;
     $("trade-undo").hidden = !["masterful", "bolt"].includes(selectedAttribute) || selection.targetSlots.length === 0;
     $("cancel").disabled = !selection;
-    $("end-turn").disabled = !legalActions.some((action) => action.type === "endTurn");
-    $("concede").disabled = !hasStarted || game.winner !== null;
+    $("end-turn").disabled = isAiTurn() || !legalActions.some((action) => action.type === "endTurn");
+    $("concede").disabled = isAiTurn() || !hasStarted || game.winner !== null;
     $("next-round").hidden = game.winner !== "draw";
     $("download-ai-log").hidden = !aiLog;
     renderLearningStatus();
+    $("handoff").classList.toggle("ai-handoff", handoff && gameMode === "ai");
     $("handoff").hidden = !handoff;
     const choosingFocus = renderFocusChoice();
     $("offer-draw").disabled = !hasStarted || game.winner !== null || isAiTurn() || handoff || choosingFocus || drawOfferPhase !== null || game.pendingDrawOffer !== null || game.pendingDeflection !== null;
@@ -4963,8 +5073,12 @@
     $("controls").inert = isAiTurn();
     $("inspect-panel").inert = isAiTurn();
     if (handoff) {
+      const aiHandoff = gameMode === "ai";
+      $("handoff-eyebrow").textContent = aiHandoff ? "YOUR TURN" : "PASS THE DEVICE";
+      $("handoff-previous").hidden = aiHandoff;
       $("handoff-previous").textContent = handoffAfterDraw ? "The previous round ended in a draw." : handoffPrompt ?? `Player ${2 - current} ended their turn.`;
-      $("handoff-title").textContent = `Player ${current + 1}'s turn`;
+      $("handoff-title").textContent = aiHandoff ? "Your turn" : `Player ${current + 1}'s turn`;
+      $("handoff-instructions").textContent = aiHandoff ? "Are you ready? Tap below when you're ready to play." : "The previous player should look away before the next hand is revealed.";
       $("ready").focus();
     }
     const deflectionDialog = $("deflection-choice-dialog");
@@ -4985,6 +5099,7 @@
       $("draw-offer-message").textContent = drawOfferPhase === "response" ? `Player ${offeringPlayer} offered a draw. Accept or decline?` : drawOfferPhase === "return" ? "The draw was declined. Pass the device back to continue the turn." : "Pass the device to the other player. The current hand stays hidden.";
       (drawOfferPhase === "response" ? $("draw-decline") : $("draw-offer-ready")).focus();
     }
+    updateGameBackgroundGradient();
   }
   function setDragHoverTarget(slot) {
     if (dragHoverTarget === slot) return;
@@ -5003,6 +5118,9 @@
     if (!draggedRune || selection?.kind !== "rune" || selection.slot !== draggedRune.slot || draggedRune.player !== game.currentPlayer) return null;
     return isMine ? actions.find((action) => action.type === "move" && action.from === draggedRune.slot && action.to === destination) : selection.mode === "attack" ? actions.find((action) => action.type === "attack" && action.slot === draggedRune.slot && action.target === Number(slot.dataset.slot)) : null;
   }
+  function isHorizontalHandScroll(state, deltaX, deltaY) {
+    return state.kind === "hand" && Math.abs(deltaX) >= 6 && Math.abs(deltaX) > Math.abs(deltaY);
+  }
   function beginTouchDrag(state, event) {
     let card;
     let rune;
@@ -5018,7 +5136,6 @@
     }
     lastHandTap = null;
     state.started = true;
-    if (state.kind !== "hand") state.source.setPointerCapture(event.pointerId);
     if (state.kind === "hand") {
       draggedCardId = state.cardId;
       chooseHand(card, true);
@@ -5066,7 +5183,7 @@
     const deltaX = event.clientX - state.startX;
     const deltaY = event.clientY - state.startY;
     const distance = Math.hypot(deltaX, deltaY);
-    if (!state.started && state.kind === "hand" && Math.abs(deltaX) >= 6 && Math.abs(deltaX) > Math.abs(deltaY)) {
+    if (!state.started && isHorizontalHandScroll(state, deltaX, deltaY)) {
       touchDrag = null;
       lastHandTap = null;
       state.source.draggable = state.originalDraggable;
@@ -5087,6 +5204,17 @@
     const state = touchDrag;
     if (!state || state.pointerId !== event.pointerId) return;
     touchDrag = null;
+    const deltaX = event.clientX - state.startX;
+    const deltaY = event.clientY - state.startY;
+    const distance = Math.hypot(deltaX, deltaY);
+    if (!cancelled && !state.started) {
+      if (isHorizontalHandScroll(state, deltaX, deltaY)) {
+        lastHandTap = null;
+        suppressHandClickUntil = performance.now() + 500;
+      } else if (distance >= 8) {
+        beginTouchDrag(state, event);
+      }
+    }
     if (state.started) {
       event.preventDefault();
       if (!cancelled) {
@@ -5112,7 +5240,7 @@
         setDragHoverTarget(null);
         cancelSelection();
       }
-    } else if (!cancelled && state.kind === "hand") {
+    } else if (!cancelled && state.kind === "hand" && distance < 8) {
       const now = performance.now();
       if (lastHandTap?.cardId === state.cardId && now - lastHandTap.time <= 400) {
         lastHandTap = null;
@@ -5131,7 +5259,6 @@
     }
     if (state.source.isConnected) {
       state.source.draggable = state.originalDraggable;
-      if (state.source.hasPointerCapture(event.pointerId)) state.source.releasePointerCapture(event.pointerId);
     }
   }
   document.addEventListener("pointerup", (event) => finishTouchDrag(event));
@@ -5236,6 +5363,8 @@
       message = "Choose a glowing damaged friendly rune to restore 1 hit point.";
     } else if (attribute === "amplifying") {
       message = "Choose another glowing friendly rune to give it +1 attack.";
+    } else if (attribute === "infusion") {
+      message = "Choose another glowing friendly rune to give it +2 attack until its owner's next turn; Infusion costs 1 HP.";
     } else if (attribute === "soulbind") {
       message = "Choose another friendly rune to redirect its HP loss to Soulbind until your next turn.";
     } else if (attribute === "command") {
@@ -5310,6 +5439,13 @@
     message = "Select a card or rune to see its available actions.";
     render();
   }
+  $("rune-board").addEventListener("click", (event) => {
+    if (!selection && !inspected || !(event.target instanceof Element)) return;
+    if (event.target.closest("#action-wheel")) return;
+    const slot = event.target.closest(".slot");
+    if (slot && !slot.classList.contains("slot-hidden")) return;
+    cancelSelection();
+  });
   $("cancel").addEventListener("click", cancelSelection);
   $("wheel-cancel").addEventListener("click", cancelSelection);
   $("wheel-details").addEventListener("click", openRuneDetails);
@@ -5334,7 +5470,22 @@
       cancelSelection();
     }
   });
-  $("end-turn").addEventListener("click", () => perform({ type: "endTurn" }));
+  $("end-turn").addEventListener("click", () => {
+    if ($("end-turn").disabled) return;
+    $("confirm-end-turn-dialog").showModal();
+  });
+  $("confirm-end-turn-cancel").addEventListener("click", () => $("confirm-end-turn-dialog").close());
+  $("confirm-end-turn-dialog").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      $("confirm-end-turn-dialog").close();
+    }
+  });
+  $("confirm-end-turn").addEventListener("click", () => {
+    $("confirm-end-turn-dialog").close();
+    if ($("end-turn").disabled) return;
+    perform({ type: "endTurn" });
+  });
   $("offer-draw").addEventListener("click", () => {
     if ($("offer-draw").disabled) return;
     $("confirm-draw-dialog").showModal();
@@ -5416,12 +5567,22 @@
     }
     renderLearningStatus();
   });
-  $("learning-discard").addEventListener("click", () => {
+  $("learning-discard").addEventListener("click", async () => {
     if (!learningMatch?.pending || learningMatch.saving) throw new Error("There is no pending learning update to discard.");
-    if (!window.confirm("Discard the unsaved learning update? Export it first if you want to keep it.")) return;
-    learningMatch.pending = null;
-    learningMatch.status = "The unsaved learning update was discarded.";
-    learningMatch.log.learning.update = { status: "discarded" };
+    const pendingMatch = learningMatch;
+    if (!await confirmWithAppModal(
+      "Discard the unsaved learning update? Export it first if you want to keep it.",
+      "Discard learning update?",
+      "Discard"
+    )) return;
+    if (learningMatch !== pendingMatch || !pendingMatch.pending || pendingMatch.saving) {
+      learningStatus = "The pending learning update changed before it could be discarded.";
+      renderLearningStatus();
+      return;
+    }
+    pendingMatch.pending = null;
+    pendingMatch.status = "The unsaved learning update was discarded.";
+    pendingMatch.log.learning.update = { status: "discarded" };
     renderLearningStatus();
   });
   $("ready").addEventListener("click", () => {
@@ -5483,6 +5644,7 @@
     cancelAiTurn();
     pauseFeedback();
     pauseBoardAnimation();
+    $("game-particles").hidden = true;
     setMusicMode(hasStarted && game.winner === null ? "game" : "menu");
     refreshSavedDecks();
     $("menu-storage-status").textContent = [storageIssue, audioSettingsWarning].filter(Boolean).join(" ");
@@ -5496,7 +5658,6 @@
     startMenuRuneCarousel();
   }
   function startAmbientParticleFields() {
-    startMenuFireGlow();
     if (ambientParticlesInitialized) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       ambientParticlesInitialized = true;
@@ -5531,20 +5692,6 @@
       }
     }
     ambientParticlesInitialized = true;
-  }
-  function startMenuFireGlow() {
-    if (menuFireGlowTimer !== null) return;
-    const field = $("menu-particles");
-    const gameBackground = $("game");
-    const applyNextColor = () => {
-      menuFireGlowColorIndex = (menuFireGlowColorIndex + 1) % MENU_FIRE_GLOW_COLORS.length;
-      const color = MENU_FIRE_GLOW_COLORS[menuFireGlowColorIndex];
-      field.style.setProperty("--menu-fire-color", color);
-      gameBackground.style.setProperty("--menu-fire-color", color);
-    };
-    applyNextColor();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    menuFireGlowTimer = window.setInterval(applyNextColor, 18e3);
   }
   function nextRandomMenuRuneIndex() {
     if (menuRuneCards.length < 2) return 0;
@@ -5640,6 +5787,7 @@
   });
   $("menu-dialog").addEventListener("close", () => {
     stopMenuRuneCarousel();
+    $("game-particles").hidden = false;
   });
   function showSetup() {
     updateSetup();
@@ -5667,7 +5815,12 @@
   }
   async function deleteSavedOpponent(name) {
     if (learningControlsLocked()) return;
-    if (!window.confirm(`Delete the saved AI opponent "${name}"?`)) return;
+    if (!await confirmWithAppModal(
+      `Delete the saved AI opponent "${name}"?`,
+      "Delete saved opponent?",
+      "Delete"
+    )) return;
+    if (learningControlsLocked()) return;
     learningBusy = true;
     refreshLearningSettings();
     try {
@@ -5820,9 +5973,14 @@
       refreshLearningSettings();
     }
   });
-  $("learning-reset").addEventListener("click", () => {
+  $("learning-reset").addEventListener("click", async () => {
     if (learningControlsLocked()) return;
-    if (!window.confirm("Reset all Learning AI data? Export it first if you want to keep it.")) return;
+    if (!await confirmWithAppModal(
+      "Reset all Learning AI data? Export it first if you want to keep it.",
+      "Reset Learning AI data?",
+      "Reset"
+    )) return;
+    if (learningControlsLocked()) return;
     try {
       learningAvailable();
       const raw = window.localStorage.getItem(LEARNING_STORAGE_KEY);
@@ -5844,7 +6002,12 @@
       if (file.size > 65536) throw new Error("The learning data file is too large.");
       const model = parseLearningModel(await file.text());
       if (learningControlsLocked()) throw new Error("Finish the Learning game or save its pending update first.");
-      if (!window.confirm("Replace current Learning AI data with this file?")) return;
+      if (!await confirmWithAppModal(
+        "Replace current Learning AI data with this file?",
+        "Replace Learning AI data?",
+        "Replace"
+      )) return;
+      if (learningControlsLocked()) throw new Error("Finish the Learning game or save its pending update first.");
       learningAvailable();
       const raw = window.localStorage.getItem(LEARNING_STORAGE_KEY);
       await replaceLearningData(model, raw, "Learning data imported.");
@@ -5856,7 +6019,9 @@
       event.target.value = "";
     }
   });
-  $("ai-difficulty").addEventListener("change", updateSetup);
+  for (const selectId of ["ai-difficulty", "starting-player", "rune-limit"]) {
+    $(selectId).addEventListener("change", updateSetup);
+  }
   window.addEventListener("storage", (event) => {
     if ((event.key === LEARNING_STORAGE_KEY || event.key === null) && learningMatch && !learningMatch.finished) {
       learningMatch.status = "Learning data changed in another tab. This game can continue, but its result cannot be saved unless the original data is restored.";
@@ -5873,7 +6038,15 @@
       updateSetup();
     });
   }
-  $("setup-deck-picker-close").addEventListener("click", () => $("setup-deck-picker").close());
+  $("deck-picker-close").addEventListener("click", () => $("deck-picker").close());
+  $("setup-option-picker-close").addEventListener("click", () => $("setup-option-picker").close());
+  for (const [selectId, buttonId, title] of [
+    ["ai-difficulty", "ai-difficulty-button", "AI difficulty"],
+    ["starting-player", "starting-player-button", "who goes first"],
+    ["rune-limit", "rune-limit-button", "game format"]
+  ]) {
+    $(buttonId).addEventListener("click", () => openSetupOptionPicker(selectId, buttonId, title));
+  }
   $("setup-back").addEventListener("click", () => {
     $("setup-dialog").close();
     showMenu();
@@ -5947,6 +6120,7 @@
     aiDifficulty = $("ai-difficulty").value;
     aiPaused = false;
     playerDecks = decks;
+    playerDeckNames = deckDetails.map(({ name }) => name);
     startingPlayer = chosenStarter;
     visualColumnOrder = [[0, 1, 2, 3], [0, 1, 2, 3]];
     roundNumber = 1;
@@ -5991,7 +6165,7 @@
     }
     selection = null;
     inspected = null;
-    handoff = false;
+    handoff = gameMode === "ai" && !isAiTurn();
     handoffPending = false;
     handoffAnimationComplete = false;
     handoffAfterDraw = false;
@@ -6022,7 +6196,7 @@
     addHistory({ turn: game.turn, summary: `Round ${roundNumber} begins with the same decks. ${starterName} goes first.`, details: [] });
     selection = null;
     inspected = null;
-    handoff = gameMode === "local" && previousPlayer !== startingPlayer;
+    handoff = gameMode === "local" ? previousPlayer !== startingPlayer : gameMode === "ai" && !isAiTurn();
     handoffAfterDraw = handoff;
     drawOfferPhase = null;
     message = isAiTurn() ? "The AI is choosing its next action." : "Select a rank 1 rune from your hand to begin.";
@@ -6038,6 +6212,17 @@
       showNextFeedback();
     });
   }
+  $("app-confirm-accept").addEventListener("click", () => finishAppConfirmation(true));
+  $("app-confirm-cancel").addEventListener("click", () => finishAppConfirmation(false));
+  $("app-confirm-dialog").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    finishAppConfirmation(false);
+  });
+  $("app-confirm-dialog").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    finishAppConfirmation(false);
+  });
   $("deck-load").addEventListener("change", (event) => {
     const choice = event.target.value;
     if (choice === "custom") {
@@ -6053,8 +6238,12 @@
     $("deck-load").value = "custom";
     updateDeckEditor();
   });
-  $("deck-generate").addEventListener("click", () => {
-    if (draftDeck.length && !window.confirm("Replace the current deck with a generated deck?")) return;
+  $("deck-generate").addEventListener("click", async () => {
+    if (draftDeck.length && !await confirmWithAppModal(
+      "Replace the current deck with a generated deck?",
+      "Generate a random deck?",
+      "Replace"
+    )) return;
     draftDeck = generateRandomDeck();
     $("deck-load").value = "custom";
     $("deck-name").value = "";
@@ -6084,7 +6273,7 @@
   $("deck-text").addEventListener("input", () => {
     $("deck-text-status").textContent = "";
   });
-  $("deck-import").addEventListener("click", () => {
+  $("deck-import").addEventListener("click", async () => {
     let imported;
     try {
       imported = parseDeckList($("deck-text").value);
@@ -6092,7 +6281,11 @@
       $("deck-text-status").textContent = `Could not import deck: ${error.message}`;
       return;
     }
-    if (draftDeck.length && !window.confirm("Replace the current deck with the pasted list?")) {
+    if (draftDeck.length && !await confirmWithAppModal(
+      "Replace the current deck with the pasted list?",
+      "Replace current deck?",
+      "Import"
+    )) {
       $("deck-text-status").textContent = "Import cancelled; the current deck is unchanged.";
       return;
     }
@@ -6113,10 +6306,10 @@
       closeDeckEditor();
     }
   });
-  $("deck-save").addEventListener("click", () => {
+  $("deck-save").addEventListener("click", async () => {
     const name = $("deck-name").value.trim();
     const exists = savedDecks.some((entry) => entry.name.toLowerCase() === name.toLowerCase());
-    if (exists && !window.confirm(`Replace saved deck "${name}"?`)) return;
+    if (exists && !await confirmWithAppModal(`Replace saved deck "${name}"?`, "Replace saved deck?", "Replace")) return;
     try {
       savedDecks = saveDeck(window.localStorage, name, draftDeck, exists);
       fillDeckChoices($("deck-load"), `saved:${name}`);
@@ -6126,10 +6319,14 @@
       $("deck-validation").textContent = `Could not save deck: ${error.message}`;
     }
   });
-  $("deck-delete").addEventListener("click", () => {
+  $("deck-delete").addEventListener("click", async () => {
     const choice = $("deck-load").value;
     const name = choice.startsWith("saved:") ? choice.slice(6) : "";
-    if (!name || !window.confirm(`Delete saved deck "${name}"? This cannot be undone.`)) return;
+    if (!name || !await confirmWithAppModal(
+      `Delete saved deck "${name}"? This cannot be undone.`,
+      "Delete saved deck?",
+      "Delete"
+    )) return;
     try {
       savedDecks = deleteSavedDeck(window.localStorage, name);
       for (let player = 0; player < setupDecks.length; player++) {
@@ -6206,6 +6403,15 @@
   function updateBoardOverlays() {
     renderEffectLinks();
     positionActionWheel();
+    updateGameBackgroundGradient();
+  }
+  function updateGameBackgroundGradient() {
+    const gameRect = $("game").getBoundingClientRect();
+    const lineRect = $("center-line").getBoundingClientRect();
+    if (!gameRect.width || !gameRect.height) return;
+    const centerX = (lineRect.left + lineRect.width / 2 - gameRect.left) / gameRect.width * 100;
+    const centerY = (lineRect.top + lineRect.height / 2 - gameRect.top) / gameRect.height * 100;
+    $("game").style.setProperty("--battlefield-gradient-center", `${centerX}% ${centerY}%`);
   }
   window.addEventListener("resize", updateBoardOverlays);
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(updateBoardOverlays).observe($("rune-board"));
@@ -6256,18 +6462,18 @@
   var savedAudioSettings = readAudioSettings();
   var AMBIENCE_TRACK = "Sound/welbornworks-thetower-328520.mp3";
   var GAME_MUSIC_TRACKS = [
-    "Sound/rubyzephyr-fantasy-rpg-exploration-v2-461303.mp3",
-    "Sound/sonican-wizard-rider-enchanted-fantasy-orchestral-loop-379413.mp3"
+    "Sound/rubyzephyr-fantasy-rpg-exploration-v2-461303.mp3"
   ];
+  var VICTORY_MUSIC_TRACK = "Sound/sonican-wizard-rider-30-seconds-enchanted-orchestral-385302.mp3";
   var MENU_MUSIC_TRACK = "Sound/sonican-magical-dramedy-orchestral-sneaky-spell-357667.mp3";
   var MUSIC_FADE_DURATION = 2e3;
   var GAME_MUSIC_GAP = 1e4;
   var SOUND_EFFECT_SOURCES = {
     attack: "Sound/rune attack.mp3",
     destroyed: "Sound/Rune Destroyed.mp3",
-    move: "Sound/rune played.mp3",
-    played: "Sound/rune played.mp3",
-    upgrade: "Sound/rune upgrade.mp3",
+    move: "Sound/Rune played.mp3",
+    played: "Sound/Rune played.mp3",
+    upgrade: "Sound/Rune upgrade.mp3",
     noDamageAttribute: "Sound/No damage attribute.mp3",
     endTurn: "Sound/endturn.mp3"
   };
@@ -6500,6 +6706,11 @@
       musicPlaybackStatus.textContent = "Music will start after your first interaction with the page.";
       return;
     }
+    if (musicMode === "victory" && currentMusicMode === "victory") {
+      console.error("Victory music could not be played; returning to menu music:", error);
+      setMusicMode("menu");
+      return;
+    }
     if (musicMode === "game" && currentMusicMode === "game") {
       if (failedMusicGeneration === generation) return;
       failedMusicGeneration = generation;
@@ -6594,7 +6805,7 @@
     if (musicGapTimer !== null) clearTimeout(musicGapTimer);
     musicGapTimer = null;
     waitingForGameTrack = false;
-    const source = mode === "menu" ? MENU_MUSIC_TRACK : nextGameMusicTrack();
+    const source = mode === "menu" ? MENU_MUSIC_TRACK : mode === "victory" ? VICTORY_MUSIC_TRACK : nextGameMusicTrack();
     const loop = mode === "menu";
     if (!currentMusicSource || musicPlayer.paused || musicGain === 0) {
       startMusicTrack(source, loop);
@@ -6622,6 +6833,13 @@
     }
   });
   musicPlayer.addEventListener("ended", () => {
+    if (musicMode === "victory" && currentMusicMode === "victory") {
+      clearMusicFade();
+      musicGain = 0;
+      updateAudioVolumes();
+      setMusicMode("menu");
+      return;
+    }
     if (musicMode !== "game") return;
     clearMusicFade();
     musicGain = 0;
@@ -6635,6 +6853,38 @@
   ambience.addEventListener("error", () => {
     const message2 = ambience.error?.message || `Media error code ${ambience.error?.code ?? "unknown"}`;
     reportAmbienceUnavailable(new Error(message2));
+  });
+  var audioPausedForBackground = false;
+  var resumeAmbienceAfterBackground = false;
+  var resumeMusicAfterBackground = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      if (audioPausedForBackground) return;
+      audioPausedForBackground = true;
+      resumeAmbienceAfterBackground = !ambience.paused;
+      resumeMusicAfterBackground = !musicPlayer.paused;
+      clearMusicFade();
+      if (musicGapTimer !== null) {
+        clearTimeout(musicGapTimer);
+        musicGapTimer = null;
+      }
+      ambience.pause();
+      musicPlayer.pause();
+      for (const player of activeSoundEffects.keys()) player.pause();
+      activeSoundEffects.clear();
+      return;
+    }
+    if (!audioPausedForBackground) return;
+    audioPausedForBackground = false;
+    if (resumeAmbienceAfterBackground && !ambienceUnavailable) playAmbience();
+    if (resumeMusicAfterBackground && !musicUnavailable) {
+      if (musicMode !== currentMusicMode) setMusicMode(musicMode);
+      else resumeMusic(true);
+    } else if (waitingForGameTrack && musicMode === "game" && !musicUnavailable) {
+      scheduleNextGameTrack();
+    }
+    resumeAmbienceAfterBackground = false;
+    resumeMusicAfterBackground = false;
   });
   startAmbienceLoop();
   render();
