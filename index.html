@@ -11,16 +11,19 @@
   <main id="game">
     <div id="game-particles" class="game-particles" aria-hidden="true"></div>
     <header class="topbar">
-      <div>
+      <div class="topbar-brand">
         <p class="eyebrow">RUNE MANIC PROTOTYPE</p>
         <h1>Rune Manic</h1>
+      </div>
+      <div class="topbar-actions" aria-label="Gameplay actions">
+        <button id="header-history" class="button secondary" type="button">Action history</button>
+        <button id="header-help" class="button secondary" type="button">How to play</button>
+        <button id="open-menu" class="button secondary" type="button">Menu</button>
       </div>
       <div id="turn-display" class="turn-display">
         <span id="turn-label"></span>
         <strong id="player-label"></strong>
-        <span id="no-progress-mobile" class="no-progress-mobile" aria-live="polite" aria-atomic="true" hidden></span>
       </div>
-      <button id="open-menu" class="button secondary" type="button">Menu</button>
     </header>
 
     <div id="game-layout" class="layout">
@@ -52,7 +55,7 @@
           <div class="board-heading"><span id="opponent-label"></span><span id="opponent-hand-count" aria-live="polite" aria-atomic="true"></span></div>
           <div id="opponent-back" class="row" aria-label="Opponent backline"></div>
           <div id="opponent-front" class="row" aria-label="Opponent frontline"></div>
-          <div id="center-line" class="center-line"><span>FRONTLINE</span><strong id="board-turn" aria-live="polite"></strong><span>FRONTLINE</span></div>
+          <div id="center-line" class="center-line"><span>FRONTLINE</span><strong id="board-turn" aria-live="polite"></strong><span id="no-progress-mobile" class="no-progress-mobile" aria-live="polite" aria-atomic="true" hidden></span><span>FRONTLINE</span></div>
           <div id="player-front" class="row" aria-label="Your frontline"></div>
           <div id="player-back" class="row" aria-label="Your backline"></div>
         </div>
@@ -236,12 +239,7 @@
           <button id="menu-resume" class="button primary" type="button" hidden>Resume game</button>
         </div>
         <button id="menu-build-deck" class="button secondary" type="button">Build a deck</button>
-        <button id="menu-learning" class="button secondary" type="button">Learning AI settings</button>
         <button id="menu-settings" class="button secondary" type="button">Settings</button>
-      </div>
-      <div class="menu-mobile-actions" aria-label="In-game options">
-        <button id="menu-history" class="button secondary" type="button">Action history</button>
-        <button id="menu-help" class="button secondary" type="button">How to play</button>
       </div>
       <section id="menu-rune-carousel" class="menu-rune-carousel" role="region" aria-label="Rune showcase" aria-roledescription="carousel">
         <div id="menu-rune-slide" class="menu-rune-slide" role="group" aria-label="Featured rune"></div>
@@ -296,6 +294,9 @@
       </div>
       <p id="audio-settings-status" class="form-status" role="status" aria-live="polite"></p>
       <p id="music-playback-status" class="form-status" role="status" aria-live="polite"></p>
+      <div class="menu-actions">
+        <button id="menu-learning" class="button secondary" type="button">Learning AI settings</button>
+      </div>
     </div>
   </dialog>
   <dialog id="audio-defaults-confirm-dialog" aria-labelledby="audio-defaults-confirm-title">
