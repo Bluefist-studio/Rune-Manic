@@ -57,13 +57,20 @@
           <div id="player-back" class="row" aria-label="Your backline"></div>
         </div>
 
-        <section class="hand-panel" aria-label="Your hand">
-          <div class="hand-heading">
-            <div><span class="eyebrow">YOUR RUNES</span><h2>Hand <span id="hand-count"></span></h2></div>
-            <button id="hand-order" class="button secondary" type="button" aria-label="Hand sorted by rank; switch to color" title="Multicolor runes are grouped by their full color combination.">Sort: Rank</button>
+        <div class="hand-area">
+          <section class="hand-panel" aria-label="Your hand">
+            <div class="hand-heading">
+              <div><span class="eyebrow">YOUR RUNES</span><h2><span id="hand-deck-name"></span> <span id="hand-count" class="hand-count"></span></h2></div>
+              <button id="hand-order" class="button secondary" type="button" aria-label="Hand sorted by rank; switch to color" title="Multicolor runes are grouped by their full color combination.">Sort: Rank</button>
+            </div>
+            <div id="hand" class="hand"></div>
+          </section>
+          <div class="game-actions">
+            <button id="offer-draw" class="button secondary" type="button" disabled>Offer draw</button>
+            <button id="end-turn" class="button primary" type="button">End turn</button>
+            <button id="concede" class="button secondary" type="button" disabled>Concede</button>
           </div>
-          <div id="hand" class="hand"></div>
-        </section>
+        </div>
       </section>
 
       <aside class="sidebar">
@@ -82,12 +89,7 @@
               <button id="cancel" class="button secondary" type="button">Cancel selection</button>
             </div>
             <button id="trade-undo" class="button secondary trade-undo" type="button" hidden>Undo last target</button>
-            <button id="end-turn" class="button primary" type="button">End turn</button>
             <button id="next-round" class="button primary" type="button" hidden>Play next round</button>
-            <div class="game-actions">
-              <button id="offer-draw" class="button secondary" type="button" disabled>Offer draw</button>
-              <button id="concede" class="button secondary" type="button" disabled>Concede</button>
-            </div>
           </div>
         </section>
         <section id="inspect-panel" class="panel inspect-panel">
@@ -101,10 +103,10 @@
   <div id="feedback-stage" class="feedback-stage" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   <div id="handoff" class="handoff" hidden>
     <div class="handoff-card">
-      <p class="eyebrow">PASS THE DEVICE</p>
+      <p id="handoff-eyebrow" class="eyebrow">PASS THE DEVICE</p>
       <p id="handoff-previous" class="handoff-previous"></p>
       <h2 id="handoff-title"></h2>
-      <p>The previous player should look away before the next hand is revealed.</p>
+      <p id="handoff-instructions">The previous player should look away before the next hand is revealed.</p>
       <button id="ready" class="button primary" type="button">I'm ready</button>
     </div>
   </div>
@@ -152,6 +154,14 @@
       <p id="confirm-draw-message">The opponent can accept or decline your offer.</p>
       <button id="confirm-draw-cancel" class="button secondary" type="button" autofocus>Keep playing</button>
       <button id="confirm-draw" class="button primary" type="button">Offer draw</button>
+    </div>
+  </dialog>
+  <dialog id="confirm-end-turn-dialog" aria-labelledby="confirm-end-turn-title" aria-describedby="confirm-end-turn-message">
+    <div class="masterful-card">
+      <h2 id="confirm-end-turn-title">End your turn?</h2>
+      <p id="confirm-end-turn-message">Any remaining actions this turn will be lost.</p>
+      <button id="confirm-end-turn-cancel" class="button secondary" type="button" autofocus>Keep playing</button>
+      <button id="confirm-end-turn" class="button primary" type="button">End turn</button>
     </div>
   </dialog>
   <dialog id="new-game-confirm-dialog" aria-labelledby="new-game-confirm-title" aria-describedby="new-game-confirm-message">
@@ -242,7 +252,7 @@
   <dialog id="ambience-settings-dialog" aria-labelledby="ambience-settings-title">
     <div class="menu-card settings-card">
       <header class="deck-header">
-        <div><p class="eyebrow">SETTINGS</p><h2 id="ambience-settings-title">Audio settings</h2></div>
+        <div><p class="eyebrow">SETTINGS</p><h2 id="ambience-settings-title">Settings</h2></div>
         <button id="ambience-settings-back" class="button secondary" type="button">Back</button>
       </header>
       <div class="volume-control">
@@ -273,6 +283,14 @@
           <output id="ambience-volume-value" for="ambience-volume">25%</output>
         </div>
       </div>
+      <div class="volume-control glow-color-control">
+        <label for="menu-fire-glow-color">Arcane glow color</label>
+        <div>
+          <input id="menu-fire-glow-color" type="color" value="#80dfff" aria-describedby="visual-settings-status">
+          <output id="menu-fire-glow-value" for="menu-fire-glow-color">#80DFFF</output>
+        </div>
+      </div>
+      <p id="visual-settings-status" class="form-status" role="status" aria-live="polite"></p>
       <div class="audio-settings-actions">
         <button id="audio-defaults-reset" class="button secondary" type="button">Restore default sound settings</button>
       </div>
@@ -286,6 +304,16 @@
       <div class="audio-defaults-actions">
         <button id="audio-defaults-cancel" class="button secondary" type="button" autofocus>Cancel</button>
         <button id="audio-defaults-confirm" class="button primary" type="button">Restore defaults</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="app-confirm-dialog" aria-labelledby="app-confirm-title" aria-describedby="app-confirm-message">
+    <div class="masterful-card">
+      <h2 id="app-confirm-title">Confirm action</h2>
+      <p id="app-confirm-message"></p>
+      <div class="audio-defaults-actions">
+        <button id="app-confirm-cancel" class="button secondary" type="button" autofocus>Cancel</button>
+        <button id="app-confirm-accept" class="button primary" type="button">Confirm</button>
       </div>
     </div>
   </dialog>
@@ -310,24 +338,29 @@
           <button id="mode-local" class="button secondary mode-selected" type="button" aria-pressed="true">Local two-player</button>
           <button id="mode-ai" class="button secondary" type="button" aria-pressed="false">Play against AI</button>
         </div>
-        <label id="ai-difficulty-label" class="setup-difficulty" hidden>AI difficulty
-          <select id="ai-difficulty"><option value="basic">Basic</option><option value="learning">Learning (experimental)</option></select>
-        </label>
-        <p id="learning-setup-status" role="status" hidden></p>
-        <label class="setup-difficulty" for="starting-player">Who goes first?
-          <select id="starting-player">
+        <div id="ai-difficulty-label" class="setup-difficulty" hidden>
+          <span id="ai-difficulty-label-text">AI difficulty</span>
+          <button id="ai-difficulty-button" class="button secondary setup-deck-button setup-choice-button" type="button" aria-labelledby="ai-difficulty-label-text ai-difficulty-button" aria-haspopup="dialog" aria-controls="setup-option-picker">Basic</button>
+          <select id="ai-difficulty" hidden><option value="basic">Basic</option><option value="learning">Learning (experimental)</option></select>
+        </div>
+        <div class="setup-difficulty">
+          <span id="starting-player-label">Who goes first?</span>
+          <button id="starting-player-button" class="button secondary setup-deck-button setup-choice-button" type="button" aria-labelledby="starting-player-label starting-player-button" aria-haspopup="dialog" aria-controls="setup-option-picker">Random</button>
+          <select id="starting-player" hidden>
             <option value="0">Player 1</option>
             <option id="starting-player-2" value="1">Player 2</option>
             <option value="random" selected>Random</option>
           </select>
-        </label>
-        <label class="setup-difficulty" for="rune-limit">Game format
-          <select id="rune-limit">
+        </div>
+        <div class="setup-difficulty">
+          <span id="rune-limit-label">Game format</span>
+          <button id="rune-limit-button" class="button secondary setup-deck-button setup-choice-button" type="button" aria-labelledby="rune-limit-label rune-limit-button" aria-haspopup="dialog" aria-controls="setup-option-picker">4 runes (classic)</button>
+          <select id="rune-limit" hidden>
             <option value="4" selected>4 runes (classic)</option>
             <option value="6">6 runes</option>
             <option value="8">8 runes</option>
           </select>
-        </label>
+        </div>
         <hr class="setup-divider">
         <div class="setup-decks">
           <div>
@@ -343,16 +376,28 @@
         </div>
         <p id="setup-status" class="form-status" role="status"></p>
       </div>
-      <button id="setup-start" class="button primary" type="button">Start local game</button>
+      <div class="setup-footer">
+        <p id="learning-setup-status" role="status" hidden></p>
+        <button id="setup-start" class="button primary" type="button">Start local game</button>
+      </div>
     </div>
   </dialog>
-  <dialog id="setup-deck-picker" aria-labelledby="setup-deck-picker-title">
+  <dialog id="deck-picker" aria-labelledby="deck-picker-title">
     <div class="deck-choice-card">
       <header class="deck-choice-header">
-        <h2 id="setup-deck-picker-title">Choose a deck</h2>
-        <button id="setup-deck-picker-close" class="button secondary" type="button">Close</button>
+        <h2 id="deck-picker-title">Choose a deck</h2>
+        <button id="deck-picker-close" class="button secondary" type="button">Close</button>
       </header>
-      <div id="setup-deck-choice-list" class="deck-choice-options" aria-label="Available decks"></div>
+      <div id="deck-choice-list" class="deck-choice-options" aria-label="Available decks"></div>
+    </div>
+  </dialog>
+  <dialog id="setup-option-picker" aria-labelledby="setup-option-picker-title">
+    <div class="deck-choice-card">
+      <header class="deck-choice-header">
+        <h2 id="setup-option-picker-title">Choose an option</h2>
+        <button id="setup-option-picker-close" class="button secondary" type="button">Close</button>
+      </header>
+      <div id="setup-option-choice-list" class="deck-choice-options" aria-label="Available options"></div>
     </div>
   </dialog>
   <dialog id="learning-dialog" aria-labelledby="learning-title">
@@ -411,8 +456,9 @@
       </header>
       <p id="deck-instructions">Each deck needs a rank 1 rune and can total up to 24 ranks. Multiple copies are allowed.</p>
       <div class="deck-players">
-        <label for="deck-load">Start from</label>
-        <select id="deck-load"></select>
+        <label id="deck-load-label">Start from</label>
+        <button id="deck-load-button" class="button secondary setup-deck-button" type="button" aria-labelledby="deck-load-label deck-load-button" aria-haspopup="dialog" aria-controls="deck-picker"></button>
+        <select id="deck-load" hidden></select>
         <button id="deck-clear" class="button secondary" type="button">Clear deck</button>
         <button id="deck-generate" class="button secondary" type="button">Generate random deck</button>
       </div>
